@@ -87,7 +87,7 @@ Results contain `total_matches` and `results`. Each record has `game_id`, `move_
 
 `total_matches` describes records matching the filters. It is not the number of records that support your hypothesis. Determine support by reading each record.
 
-Successful searches return all matching records. There is no pagination. A `query_too_broad` error returns no records: narrow the filters and search again. Do not infer support from that error or its matching count.
+Successful searches return all matching records. There is no pagination or result-size cap.
 
 Queries may overlap. Deduplicate using the combination of `game_id`, `move_number`, and `player_color`. Use `game_id` to distinguish recurrence across games from several related errors within one game.
 

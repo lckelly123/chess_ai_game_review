@@ -1,7 +1,5 @@
 """Deterministic snapshot projection and read-only search. No engine/model calls."""
 
-import json
-
 import chess
 from langsmith import traceable
 
@@ -118,15 +116,11 @@ def matches(record, filters):
     return False
 
 
-def search_tool(records, max_chars):
+def search_tool(records):
     # Only filters/results are traced, not the whole frozen corpus on every call.
     @traceable(name="search_mistakes", run_type="tool")
     def search_mistakes(**arguments):
         filters = SearchFilters.model_validate(arguments)
         results = [record for record in records if matches(record, filters)]
-        result = {"total_matches": len(results), "results": results}
-        if len(json.dumps(result, ensure_ascii=False)) > max_chars:
-            return {"error": "query_too_broad", "total_matches": len(results),
-                    "message": "The complete reviews exceed the response budget. Narrow the filters. No matching records were returned."}
-        return result
+        return {"total_matches": len(results), "results": results}
     return search_mistakes
