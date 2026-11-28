@@ -11,10 +11,11 @@ Build path: code. Targets: `frontend/src/CoachInsights.tsx`,
 Extend Analytics within its established pure-black canvas, DM Sans, soft white
 actions, muted sky-blue links, and fine dividers. The user-requested feature
 introduces no new visual identity or generated imagery. The launcher sits beside
-Refresh with Previous responses beneath it; selected player, speed, and exact
-time control determine the investigation scope.
+Refresh and opens the insight screen without generating anything; selected player,
+speed, and exact time control determine the investigation scope.
 
-The response begins with Back to analytics, the title and Run again action, then
+The screen begins with Back to analytics, the title and Run analysis action (Run
+again for a saved response), then
 player, scope, coverage, and a local timestamp. Tactical and positional findings
 form separate unboxed reading sections. Each finding pairs its explanation with
 “Try this in your next game” and a native Supporting examples disclosure. Dated
@@ -40,8 +41,10 @@ focus on entry.
 
 ## State and navigation contract
 
-Starting or rerunning is explicit and disables duplicate submission while the
-request is pending. The launcher explains unavailable saved error reviews.
+Opening the screen is navigation only. Starting or rerunning from the screen is
+explicit and disables duplicate submission while the request is pending. The
+screen explains unavailable saved error reviews and links to an active investigation
+instead of permitting another start.
 Queued/running responses show durable progress and allow leaving the screen;
 history and the selected response are polled while work is active. Loading,
 refreshing, and revisiting saved results do not generate a new report. Failure

@@ -1,15 +1,12 @@
 .analytics-header-actions { display: flex; align-items: flex-start; justify-content: flex-end; gap: 12px; }
-.insight-launcher { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 270px; }
-.insight-launcher .primary-button, .coach-insights .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
-.insight-history-link, .insight-trace { color: var(--accent); font-size: 12px; text-underline-offset: 4px; padding: 8px 0; }
-.insight-launcher > p, .insight-launch-error { font-size: 12px; line-height: 1.6; text-align: right; color: var(--muted); }
-.insight-launch-error { color: var(--negative); }
-.insight-launch-error .text-button { min-height: 44px; }
+.insight-launcher { text-decoration: none; }
+.coach-insights .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.insight-trace { color: var(--accent); font-size: 12px; text-underline-offset: 4px; padding: 8px 0; }
 .coach-insights { min-width: 0; }
 .insight-back { margin-bottom: 24px; min-height: 44px; }
 .insight-heading h1 { text-wrap: balance; }
 .insight-heading h1:focus { outline: none; }
-.insight-heading .secondary-button { flex-shrink: 0; }
+.insight-heading .secondary-button, .insight-heading .primary-button { flex-shrink: 0; }
 .insight-scope { display: flex; justify-content: space-between; gap: 16px 32px; padding-bottom: 24px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; }
 .insight-scope strong { color: var(--ink); font-weight: 550; }
 .insight-scope span { display: block; margin-top: 4px; }
@@ -56,8 +53,6 @@
 .insight-run-status { display: flex; gap: 8px; align-items: center; color: var(--accent); font-size: 12px; text-transform: capitalize; }
 @media (max-width: 700px) {
   .analytics-header-actions { justify-content: flex-start; flex-wrap: wrap; }
-  .insight-launcher { align-items: flex-start; max-width: none; }
-  .insight-launcher > p, .insight-launch-error { text-align: left; }
   .insight-scope { flex-direction: column; gap: 12px; }
   .insight-scope > p:last-child:not(:first-child) { text-align: left; }
   .insight-section > h2 { font-size: 22px; }

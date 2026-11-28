@@ -140,8 +140,10 @@ All engine evidence now lives once per recorded move in `game_moves`; `analysis_
 
 ## Coach’s insight in Analytics
 
-Click **Coach’s insight** at the top of Analytics to investigate the selected
-player and time controls. The agent starts with the seven statistical datasets,
+Click **Coach’s insight** at the top of Analytics to open the insight screen for
+the selected player and time controls, then choose **Run analysis** to start.
+Opening the screen shows saved responses without generating anything.
+The agent starts with the seven statistical datasets,
 searches saved error reviews as needed, and produces tactical and positional
 findings with references to specific game moves. A dedicated screen shows
 progress, the completed report, supporting examples, saved history, and a

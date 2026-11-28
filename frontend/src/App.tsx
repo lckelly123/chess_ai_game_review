@@ -140,7 +140,7 @@ export default function App() {
     </header>
     {accountOpen && <AccountDialog username={username} profiles={profiles} onSave={saveAccount} onClose={() => setAccountOpen(false)}/>}
     <main className={`app-layout ${replayRoute ? 'replay-layout' : 'library-layout'}`}>
-      {devOpen ? <Dev/> : insightRoute ? <CoachInsights key={`${insightRoute.id}:${insightRoute.scope.username || username}:${revision}`}
+      {devOpen ? <Dev/> : insightRoute ? <CoachInsights key={`${insightRoute.id}:${insightRoute.scope.username || username}:${insightRoute.scope.time_class}:${insightRoute.scope.time_control}:${revision}`}
         scope={{...insightRoute.scope, username: insightRoute.scope.username || username}} runId={insightRoute.id}/>
       : analyticsOpen ? <Analytics key={`${username}:${revision}`} username={username} profilesLoading={profilesLoading}
         profileError={profileError} onRetryProfiles={reloadLibrary}/>

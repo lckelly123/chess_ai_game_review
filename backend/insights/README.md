@@ -1,8 +1,9 @@
 # Analytics coach
 
-**Coach’s insight** at the top of Analytics starts one background investigation for
-the selected player, speed, and exact time control, then opens its saved response.
-Navigation, polling, refresh, and history reads do not start model calls. Repeating
+**Coach’s insight** at the top of Analytics opens the insight screen for the
+selected player, speed, and exact time control. **Run analysis** on that screen
+explicitly starts a background investigation and opens its saved response.
+Opening the screen, navigation, polling, refresh, and history reads do not start model calls. Repeating
 the same request ID is idempotent; an active run for the same scope is reopened.
 A different active scope for that player returns a conflict. Use one API worker.
 
