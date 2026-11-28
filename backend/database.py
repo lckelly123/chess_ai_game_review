@@ -379,7 +379,7 @@ class Database:
             db.execute("UPDATE analysis_jobs SET status=%s,error=%s,updated_at=clock_timestamp() WHERE game_id=%s AND player_color=%s AND pgn_hash=%s", (status, error, game_id, color, fingerprint))
     def multi_game_analyses(self, username: str) -> list[dict]:
         with self.connection() as db:
-            return db.execute(f"SELECT {MULTI_GAME_COLUMNS} FROM multi_game_analysis WHERE username=%s ORDER BY created_at DESC, id DESC",
+            return db.execute(f"SELECT {MULTI_GAME_COLUMNS} FROM multi_game_analysis WHERE username=%s AND workflow_version=1 ORDER BY created_at DESC, id DESC",
                               (username,)).fetchall()
 
     def begin_multi_game_analysis(self, run_id: str, username: str, payload: dict, model: str, effort: str) -> dict:

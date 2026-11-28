@@ -7,6 +7,15 @@ x-coach-environment: &coach-environment
   OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
   COACH_MAX_OUTPUT_TOKENS: "${COACH_MAX_OUTPUT_TOKENS:-32768}"
   COACH_TIMEOUT_SECONDS: "${COACH_TIMEOUT_SECONDS:-600}"
+  INSIGHT_MODEL: "${INSIGHT_MODEL:-gpt-6-astra}"
+  INSIGHT_REASONING_EFFORT: "${INSIGHT_REASONING_EFFORT:-xhigh}"
+  INSIGHT_MAX_MODEL_CALLS: "${INSIGHT_MAX_MODEL_CALLS:-12}"
+  INSIGHT_MAX_SEARCH_CALLS: "${INSIGHT_MAX_SEARCH_CALLS:-24}"
+  INSIGHT_MAX_RESULT_CHARS: "${INSIGHT_MAX_RESULT_CHARS:-60000}"
+  INSIGHT_MAX_CONTEXT_CHARS: "${INSIGHT_MAX_CONTEXT_CHARS:-300000}"
+  INSIGHT_MAX_OUTPUT_TOKENS: "${INSIGHT_MAX_OUTPUT_TOKENS:-16384}"
+  INSIGHT_TIMEOUT_SECONDS: "${INSIGHT_TIMEOUT_SECONDS:-600}"
+  INSIGHT_RUN_TIMEOUT_SECONDS: "${INSIGHT_RUN_TIMEOUT_SECONDS:-1200}"
   STOCKFISH_DEPTH: "${STOCKFISH_DEPTH:-18}"
   STOCKFISH_TIME_LIMIT: "${STOCKFISH_TIME_LIMIT:-10}"
   STOCKFISH_THREADS: "${STOCKFISH_THREADS:-2}"
@@ -52,11 +61,19 @@ services:
     stop_grace_period: 15s
   studio:
     <<: *app-image
+    depends_on:
+      db:
+        condition: service_healthy
     command: ["langgraph", "dev", "--host", "0.0.0.0", "--port", "2024", "--no-browser", "--no-reload"]
     ports:
       - "127.0.0.1:${STUDIO_PORT:-2024}:2024"
     environment:
       <<: *coach-environment
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: chess
+      PGDATABASE: chess_study
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     volumes:
       - studio-data:/app/.langgraph_api
     healthcheck:

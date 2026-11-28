@@ -24,6 +24,8 @@ from .game_analysis import GameAnalysisService, analyze_game_move, create_game_a
 from .lessons import lesson_analytics
 from .practice import create_practice_router
 from .multi_game.service import MultiGameService, create_multi_game_router
+from .insights.service import InsightService, create_insight_router
+from .insights.storage import InsightStore
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -40,19 +42,22 @@ class ImportRequest(BaseModel):
 
 
 def create_app(database_url: str | None = None, transport=None, *, coach_factory=open_coach, game_engine=analyze_game_move,
-               multi_game_analyzer=None) -> FastAPI:
+               multi_game_analyzer=None, insight_model_call=None, insight_settings=None) -> FastAPI:
     coach_lock = asyncio.Lock()
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Compose injects these variables; local Python runs read the same file.
         # Explicit process environment values always take precedence.
         load_dotenv(ROOT / ".env", override=False)
-        app.state.db = Database(database_url if database_url is not None else os.getenv("DATABASE_URL", ""))
+        conninfo = database_url if database_url is not None else os.getenv("DATABASE_URL", "")
+        app.state.db = Database(conninfo)
         app.state.jobs = {}
         app.state.tasks = set()
         app.state.db.interrupt_game_analyses()
         app.state.db.interrupt_multi_game_analyses()
         app.state.multi_game = MultiGameService(app.state.db, app.state.tasks, multi_game_analyzer)
+        app.state.insights = InsightService(InsightStore(conninfo), app.state.tasks, model_call=insight_model_call,
+            settings=insight_settings, start_lock=app.state.multi_game.start_lock)
         app.state.game_analysis = GameAnalysisService(app.state.db, app.state.tasks, game_engine,
                                                      coach_factory=coach_factory, coach_lock=coach_lock)
         async with httpx.AsyncClient(timeout=20, transport=transport, headers={"User-Agent": os.getenv("CHESSCOM_USER_AGENT", "ChessStudy/0.1 (local game library)"), "Accept": "application/json"}) as client:
@@ -69,6 +74,7 @@ def create_app(database_url: str | None = None, transport=None, *, coach_factory
     app.include_router(create_game_analysis_router())
     app.include_router(create_practice_router())
     app.include_router(create_multi_game_router())
+    app.include_router(create_insight_router())
     app.include_router(create_dev_router(coach_lock))
 
     @app.exception_handler(psycopg.Error)

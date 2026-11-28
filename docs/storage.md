@@ -106,6 +106,15 @@ Game detail includes the latest sessions for immediate restoration. The practice
 - `multi_game_analysis`: cross-game job/report history and input snapshots.
 - `schema_migrations`: applied schema markers.
 
+Analytics investigations use `multi_game_analysis.workflow_version=2`; legacy
+reports remain version 1. Each investigation stores a frozen scope, the seven
+datasets and definitions, error review records, display-only game labels, and
+the exact prompt in `input_snapshot`. A request ID makes starts idempotent.
+Progress, accumulated token usage, tool arguments/results, prompt hash, and
+LangSmith trace references persist beside the final validated report. Source
+game IDs and revisions connect these runs to the existing reset transaction;
+late updates cannot restore a deleted report. See [the analytics coach contract](../backend/insights/README.md).
+
 The extra `games.analysis_revision` is a reset-generation guard; `games.statistics_version` identifies the accuracy policy. They are operational metadata beyond the PDF's analytics fields. Every worker write checks its source/reset identity. Reset clears move analysis, linked reviews, relevant reports and progress in one transaction. A previously running worker cannot restore them after reset or PGN replacement.
 
 ## Clean cutover

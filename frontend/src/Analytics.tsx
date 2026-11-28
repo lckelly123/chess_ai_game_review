@@ -5,6 +5,8 @@ import { api, timeControl } from './types';
 import { analyticsUpdatedEvent, combineAnalytics, contexts, groupedOutlook, motifs, phases, pieces,
   outlooks, ratePoints, refreshAnalytics, sharpness } from './analyticsData';
 import type { AnalyticsData, AnalyticsSummary } from './analyticsData';
+import InsightLauncher from './InsightLauncher';
+import { analyticsHref } from './insightsData';
 import './analytics.css';
 
 type ChartRow = { label: string; values: (number | null)[]; detail?: string };
@@ -131,8 +133,8 @@ export default function Analytics({username, profilesLoading, profileError, onRe
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!!username);
   const [revision, setRevision] = useState(0);
-  const [speed, setSpeed] = useState('all');
-  const [control, setControl] = useState('all');
+  const [speed, setSpeed] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]).get('speed') ?? 'all');
+  const [control, setControl] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]).get('control') ?? 'all');
   useEffect(() => {
     if (!username) { setLoading(false); return; }
     let live = true;
@@ -165,9 +167,20 @@ export default function Analytics({username, profilesLoading, profileError, onRe
   const summary = useMemo(() => combineAnalytics(available.filter(row => (effectiveSpeed === 'all' || row.time_class === effectiveSpeed)
     && (effectiveControl === 'all' || row.time_control_raw === effectiveControl))), [data, effectiveSpeed, effectiveControl]);
   const graded = phases.reduce((sum, phase) => sum + (summary.phase[`${phase.toLowerCase()}_moves`] ?? 0), 0);
+  const insightScope = {username, time_class: effectiveSpeed === 'all' ? null : effectiveSpeed,
+    time_control: effectiveControl === 'all' ? null : effectiveControl};
+  function changeFilters(nextSpeed: string, nextControl: string) {
+    setSpeed(nextSpeed); setControl(nextControl);
+    window.history.replaceState(null, '', analyticsHref({username,
+      time_class: nextSpeed === 'all' ? null : nextSpeed, time_control: nextControl === 'all' ? null : nextControl}));
+  }
   return <div className="analytics">
     <div className="library-heading"><div><h1>Analytics</h1><p>See where your decisions go wrong, across your games.</p></div>
-      {username && <button className="secondary-button" disabled={loading || profilesLoading} onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''}/>Refresh</button>}
+      {username && <div className="analytics-header-actions">
+        <button className="secondary-button" disabled={loading || profilesLoading} onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''}/>Refresh</button>
+        <InsightLauncher key={`${username}:${effectiveSpeed}:${effectiveControl}`} scope={insightScope}
+          ready={!!data && !loading && !profilesLoading && !error && !profileError} updatedAt={data?.updated_at ?? null}/>
+      </div>}
     </div>
     {(error || profileError) && <div className="sync-notice" role="alert"><CircleAlert size={18}/><div><p>{profileError || error}</p>
       {data && <p>Showing the last loaded summary.</p>}<button className="text-button" onClick={() => profileError ? onRetryProfiles() : setRevision(value => value + 1)}>Try again</button></div></div>}
@@ -175,8 +188,8 @@ export default function Analytics({username, profilesLoading, profileError, onRe
       : (loading || profilesLoading) && !data ? <div className="library-empty" role="status"><LoaderCircle className="spin" size={24}/><p>Loading analytics…</p></div>
       : data && <>
         <div className="analytics-toolbar"><div className="analytics-filters">
-          <label>Speed<select aria-label="Speed" value={effectiveSpeed} onChange={event => { setSpeed(event.target.value); setControl('all'); }}><option value="all">All speeds</option>{speeds.map(value => <option key={value} value={value}>{titleCase(value)}</option>)}</select></label>
-          <label>Time control<select aria-label="Time control" value={effectiveControl} onChange={event => setControl(event.target.value)}><option value="all">All controls</option>{controls.map(value => <option key={value} value={value}>{value ? timeControl(value) : 'Unknown'}</option>)}</select></label>
+          <label>Speed<select aria-label="Speed" value={effectiveSpeed} onChange={event => changeFilters(event.target.value, 'all')}><option value="all">All speeds</option>{speeds.map(value => <option key={value} value={value}>{titleCase(value)}</option>)}</select></label>
+          <label>Time control<select aria-label="Time control" value={effectiveControl} onChange={event => changeFilters(effectiveSpeed, event.target.value)}><option value="all">All controls</option>{controls.map(value => <option key={value} value={value}>{value ? timeControl(value) : 'Unknown'}</option>)}</select></label>
         </div><p role="status" aria-live="polite">{number(graded)} graded moves{data.updated_at && <span>Updated {new Date(data.updated_at).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}</span>}</p></div>
         {!graded && <div className="analytics-empty"><p>No graded moves for this selection yet. Analyze a game to fill these graphs.</p><a className="back-link" href="#games">Go to your games <ArrowRight size={15}/></a></div>}
         <Graphs data={summary}/>
