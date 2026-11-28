@@ -104,7 +104,7 @@ SEARCH_TOOL = {
         "Search saved player errors in this run's fixed corpus. Empty arrays impose no restriction; "
         "values within a filter and classification branches combine with OR, different filters with AND. "
         "Returns total_matches and complete matching records with saved reviews and player-relative scores. "
-        "No pagination. If query_too_broad is returned, narrow filters; no records were silently omitted. "
+        "No pagination or result-size cap; all matching records are returned. "
         "Classifications are imperfect labels; missing explanations are null. All severity levels are pooled."
     ),
     "parameters": SearchFilters.model_json_schema(),

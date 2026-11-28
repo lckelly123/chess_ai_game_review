@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..multi_game.service import failure_message
 from .contracts import Scope, StartInsight
-from .graph import InsightSettings, PROMPT, build_insight_graph
+from .graph import GRAPH_RECURSION_LIMIT, InsightSettings, PROMPT, build_insight_graph
 from .storage import InsightConflict
 
 logger = logging.getLogger(__name__)
@@ -53,19 +53,17 @@ class InsightService:
         try:
             await run_in_threadpool(self.store.status, run_id, "running")
             graph = build_insight_graph(store=self.store, model_call=self.model_call, settings=settings, progress=progress)
-            async with asyncio.timeout(settings.run_timeout_seconds):
-                result = await graph.ainvoke({"snapshot_id": run_id}, config={
-                    "recursion_limit": settings.max_model_calls * 3 + 5,
-                    "tags": ["analytics-insight", "workflow-v2"],
-                    "metadata": {"insight_run_id": run_id, "thread_id": run_id}})
+            result = await graph.ainvoke({"snapshot_id": run_id}, config={
+                "recursion_limit": GRAPH_RECURSION_LIMIT,
+                "tags": ["analytics-insight", "workflow-v2"],
+                "metadata": {"insight_run_id": run_id, "thread_id": run_id}})
             await run_in_threadpool(self.store.complete, run_id, result)
         except asyncio.CancelledError:
             await run_in_threadpool(self.store.status, run_id, "interrupted", "Analysis stopped. Run again to start a new investigation.")
             raise
         except Exception as exc:
             logger.warning("Analytics investigation stopped (%s).", type(exc).__name__)
-            message = "The investigation reached its time limit. Run again with a smaller selection." if isinstance(exc, TimeoutError) else (
-                str(exc) if isinstance(exc, ValueError) else failure_message(exc, model=settings.model))
+            message = str(exc) if isinstance(exc, ValueError) else failure_message(exc, model=settings.model)
             await run_in_threadpool(self.store.status, run_id, "failed", message)
 
 

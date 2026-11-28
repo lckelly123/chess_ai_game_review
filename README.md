@@ -149,7 +149,8 @@ LangSmith trace link when tracing is enabled. Reloading or leaving the screen
 does not start another generation. No new engine or individual review work runs.
 
 The independent **analytics_coach** graph is available in LangSmith Studio with
-the same search loop. See [contracts, API, limits, and Studio inputs](backend/insights/README.md).
+the same search loop. Investigations have no app-imposed search-size, history-size,
+call-count, or overall time limit. See [contracts, API, and Studio inputs](backend/insights/README.md).
 New reports are versioned separately from the existing multi-game history.
 
 ## Lessons

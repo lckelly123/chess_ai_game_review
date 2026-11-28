@@ -3,7 +3,7 @@
 import asyncio
 import json
 import os
-import time
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
@@ -21,6 +21,9 @@ from .data import reviewed, search_tool
 from .storage import InsightStore
 
 PROMPT = Path(__file__).with_name("prompt.md")
+# LangGraph requires a positive integer rather than an unlimited sentinel.
+# Use the platform maximum so its default recursion guard does not end a run.
+GRAPH_RECURSION_LIMIT = sys.maxsize
 
 
 @dataclass(frozen=True)
@@ -29,11 +32,6 @@ class InsightSettings:
     reasoning_effort: str = "xhigh"
     max_output_tokens: int = 16384
     timeout_seconds: int = 600
-    run_timeout_seconds: int = 1200
-    max_model_calls: int = 12
-    max_search_calls: int = 24
-    max_result_chars: int = 60000
-    max_context_chars: int = 300000
 
     @classmethod
     def from_env(cls):
@@ -43,7 +41,7 @@ class InsightSettings:
             raw = os.getenv("INSIGHT_" + name.upper(), str(getattr(defaults, name)))
             values[name] = raw if name in ("model", "reasoning_effort") else int(raw)
         if any(value <= 0 for value in values.values() if type(value) is int):
-            raise ValueError("Insight limits must be positive integers.")
+            raise ValueError("Insight request settings must be positive integers.")
         if values["reasoning_effort"] not in ("low", "medium", "high", "xhigh"):
             raise ValueError("Unsupported insight reasoning effort.")
         return cls(**values)
@@ -69,7 +67,6 @@ class InsightState(InsightInput, total=False):
     response_id: str | None
     trace_id: str | None
     trace_url: str | None
-    deadline: float
 
 
 def sum_usage(left, right):
@@ -102,7 +99,7 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
         if progress:
             await progress(state)
 
-    def limits():
+    def request_settings():
         return settings or InsightSettings.from_env()
 
     async def prepare(state: InsightInput):
@@ -122,37 +119,26 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
             {"role": "user", "content": json.dumps(initial, ensure_ascii=False)}],
             "pending": [], "inspected": [], "audit": [], "usage": {},
             "model_calls": 0, "search_calls": 0, "report": None, "response_id": None,
-            "deadline": time.monotonic() + limits().run_timeout_seconds,
             **(await asyncio.to_thread(trace_reference))}
         await notify(result)
         return result
 
     async def call_model(state: InsightState):
-        config = limits()
-        if state["model_calls"] >= config.max_model_calls:
-            raise ValueError("The investigation reached its model-call limit without a valid report.")
-        if len(json.dumps(state["history"], ensure_ascii=False)) > config.max_context_chars:
-            raise ValueError("The investigation exceeded its context budget. Run again with a smaller time-control scope.")
-        final_turn = state["model_calls"] + 1 >= config.max_model_calls or state["search_calls"] >= config.max_search_calls
+        config = request_settings()
         request = {"model": config.model, "reasoning": {"effort": config.reasoning_effort},
             "max_output_tokens": config.max_output_tokens, "store": False, "truncation": "disabled",
             "include": ["reasoning.encrypted_content"], "tools": [SEARCH_TOOL],
-            "tool_choice": "none" if final_turn else "auto", "parallel_tool_calls": False,
+            "tool_choice": "auto", "parallel_tool_calls": False,
             "text": {"format": {"type": "json_schema", "name": "analytics_insights", "strict": True,
                                 "schema": InsightReport.model_json_schema()}},
             "input": state["history"]}
-        if final_turn:
-            request["input"] = [*state["history"], {"role": "developer", "content":
-                "The investigation budget is ending. Return your final report using only inspected evidence. Omit unsupported findings; empty arrays are valid."}]
-        # Studio and app runs share the same elapsed-time bound.
-        async with asyncio.timeout(max(0, state["deadline"] - time.monotonic())):
-            if model_call:
-                response = await model_call(request)
-            else:
-                async with open_response_client(config) as client:
-                    if not is_traceable_function(client.responses.create):
-                        wrap_openai(client, chat_name="Analytics coach Responses")
-                    response = await client.responses.create(**request)
+        if model_call:
+            response = await model_call(request)
+        else:
+            async with open_response_client(config) as client:
+                if not is_traceable_function(client.responses.create):
+                    wrap_openai(client, chat_name="Analytics coach Responses")
+                response = await client.responses.create(**request)
         # SDK attributes such as async_ have different wire names. The next
         # Responses call must receive API aliases, including opaque reasoning.
         raw = response if isinstance(response, dict) else response.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -169,8 +155,7 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
         return update
 
     async def execute_searches(state: InsightState):
-        config = limits()
-        search = search_tool(state["snapshot"]["records"], config.max_result_chars)
+        search = search_tool(state["snapshot"]["records"])
         history, audit = list(state["history"]), list(state["audit"])
         inspected = {tuple(key) for key in state["inspected"]}
         count = state["search_calls"]
@@ -178,8 +163,6 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
             count += 1
             arguments = None
             try:
-                if count > config.max_search_calls:
-                    raise ValueError("Search budget exhausted. Return a report using inspected evidence.")
                 if call["name"] != "search_mistakes":
                     raise ValueError("Only search_mistakes is available.")
                 arguments = json.loads(call["arguments"])
@@ -220,7 +203,7 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
                                   ["search_mistakes", "validate_report"])
     builder.add_edge("search_mistakes", "call_model")
     builder.add_edge("validate_report", END)
-    return builder.compile(name="analytics_coach")
+    return builder.compile(name="analytics_coach").with_config(recursion_limit=GRAPH_RECURSION_LIMIT)
 
 
 graph = build_insight_graph()

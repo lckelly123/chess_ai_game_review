@@ -21,7 +21,7 @@ from backend.chess_games import normalize_game
 from backend.database import Database
 from backend.insights.contracts import InsightReport, SEARCH_TOOL, Scope, SearchFilters, reference_key
 from backend.insights.data import decision, search_tool
-from backend.insights.graph import InsightSettings, PROMPT, build_insight_graph
+from backend.insights.graph import GRAPH_RECURSION_LIMIT, InsightSettings, PROMPT, build_insight_graph
 from backend.insights.storage import InsightStore
 from backend.main import create_app
 from backend.tests.test_app import raw_game
@@ -86,7 +86,7 @@ def response(*, arguments=None, body=None, call_id='call_search', reasoning=Fals
 def test_filter_union_empty_arrays_missing_labels_and_full_text():
     records = [record(), record('g2', 'tactical'), record('g3', 'unclassified', sharpness=None),
                record('g4', 'tactical', piece_moved='queen', outlook='Losing')]
-    search = search_tool(records, 100000)
+    search = search_tool(records)
     assert search(**filters())['total_matches'] == 4
     result = search(**filters(pieces_moved=['pawn', 'queen'], outlooks=['Better'], classifications=[
         {'kind': 'tactical', 'directions': [], 'motifs': ['fork', 'pin_skewer']},
@@ -105,10 +105,13 @@ def test_filter_union_empty_arrays_missing_labels_and_full_text():
     assert set(SEARCH_TOOL['parameters']['required']) == set(filters())
 
 
-def test_large_search_is_explicit_and_never_truncates_a_review():
-    result = search_tool([record(), record('g2')], 20)(**filters())
-    assert result['error'] == 'query_too_broad' and result['total_matches'] == 2
-    assert 'results' not in result
+def test_large_search_returns_all_matches_and_complete_reviews():
+    records = [record(), record('g2')]
+    for item in records:
+        item['review']['understand_the_position'] = 'Full saved review. ' * 4000
+    result = search_tool(records)(**filters())
+    assert len(json.dumps(result)) > 60000
+    assert result == {'total_matches': 2, 'results': records}
 
 
 def test_black_score_orientation_mate_and_board_data_never_escape():
@@ -163,17 +166,44 @@ def test_invalid_search_can_be_corrected_and_unseen_evidence_cannot_complete():
     assert len(seen) == 3
 
 
-def test_run_limits_force_final_turn_and_accept_empty_findings():
-    calls = []
+@pytest.mark.parametrize('checkpointed', [False, True])
+def test_long_investigation_exceeds_old_search_and_context_limits(checkpointed):
+    class LargeStore(MemoryStore):
+        def snapshot(self, run_id):
+            value = super().snapshot(run_id)
+            for item in value['records']:
+                item['review']['understand_the_position'] = 'Full saved review. ' * 4000
+            return value
+    calls = 0
+    largest_history = 0
     async def model(request):
-        calls.append(request)
-        if len(calls) == 1:
-            return response(arguments=filters())
-        assert request['tool_choice'] == 'none'
+        nonlocal calls, largest_history
+        calls += 1
+        largest_history = max(largest_history, len(json.dumps(request['input'])))
+        assert request['tool_choice'] == 'auto'
+        assert not any(item.get('role') == 'developer' for item in request['input'])
+        if calls > 1:
+            assert json.loads(request['input'][-1]['output'])['total_matches'] == 2
+        if calls <= 30:
+            return response(arguments=filters(), call_id=f'search_{calls}')
         return response(body={'tactical_insights': [], 'positional_insights': []})
-    result = asyncio.run(build_insight_graph(store=MemoryStore(), model_call=model,
-        settings=InsightSettings(max_model_calls=2)).ainvoke({'snapshot_id': 'run'}))
+    graph = build_insight_graph(store=LargeStore(), model_call=model)
+    assert graph.config['recursion_limit'] == GRAPH_RECURSION_LIMIT
+    if checkpointed:
+        graph = graph.builder.compile(checkpointer=InMemorySaver()).with_config(graph.config)
+    result = asyncio.run(graph.ainvoke({'snapshot_id': 'run'}, {'configurable': {'thread_id': 'long'}}))
+    assert largest_history > 300000
+    assert result['model_calls'] == 31 and result['search_calls'] == 30
+    assert len(result['audit']) == 30 and len(result['inspected']) == 2
+    assert result['usage']['total_tokens'] == 31 * 160
     assert result['report'] == {'tactical_insights': [], 'positional_insights': []}
+
+
+def test_retired_budget_environment_variables_cannot_restore_caps(monkeypatch):
+    for key in ('MAX_MODEL_CALLS', 'MAX_SEARCH_CALLS', 'MAX_RESULT_CHARS', 'MAX_CONTEXT_CHARS', 'RUN_TIMEOUT_SECONDS'):
+        monkeypatch.setenv('INSIGHT_' + key, '1')
+    assert set(InsightSettings.from_env().__dataclass_fields__) == {
+        'model', 'reasoning_effort', 'max_output_tokens', 'timeout_seconds'}
 
 
 def test_reused_studio_thread_clears_previous_evidence_and_optional_input_scope():

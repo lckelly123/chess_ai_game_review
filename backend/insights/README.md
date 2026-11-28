@@ -36,10 +36,10 @@ order and are separate from coaching candidates. No FEN, board, raw PV, severity
 or internal move IDs are exposed. Missing explanations stay null and cannot
 support citations. No Stockfish work or individual coaching is triggered.
 
-There are no limit/offset parameters. A successful query returns every match;
-`query_too_broad` returns no records and asks the model to narrow the filters.
-Response/context limits are character budgets, not exact model token estimates.
-The provider also rejects oversized requests rather than truncating history.
+There are no limit/offset parameters or search-result character caps. A successful
+query returns every match with its complete review text. Conversation history is
+not capped by the app. Provider context limits still apply; oversized requests
+are rejected rather than silently truncating history.
 Saved app responses also carry opponent/date labels for evidence navigation.
 These display labels are outside the model input, tool results, and final report schema.
 
@@ -48,14 +48,19 @@ These display labels are outside the model input, tool results, and final report
 `prepare_snapshot → call_model ↔ search_mistakes → validate_report` is one
 LangGraph graph. Responses function calls are executed by the application and
 their outputs, original call items, and encrypted reasoning items are carried
-into subsequent requests with `store=false`. The final turn disables tools so
-the model can finish using inspected evidence. Refusals, invalid citations,
-incomplete responses, or exhausted limits cannot be saved as completed reports.
+into subsequent requests with `store=false`. Tools stay available until the model
+chooses to return its final report. There is no app-imposed model-call count,
+search-call count, or overall investigation deadline. Refusals, invalid citations,
+and incomplete responses cannot be saved as completed reports. Reset and shutdown
+cancellation still stop active work.
 
-Defaults are `gpt-6-astra`, xhigh reasoning, 12 model calls, 24 searches, 16,384
-output tokens per call, 600 seconds per provider call, 1,200 seconds per run,
-60,000 characters per complete search result and 300,000 characters of history.
-All are configured by the `INSIGHT_*` variables in `.env.example`.
+Defaults are `gpt-6-astra`, xhigh reasoning, 16,384 output tokens per call, and
+600 seconds per provider call. These request settings remain configurable through
+the `INSIGHT_*` variables in `.env.example`. The retired `INSIGHT_MAX_MODEL_CALLS`,
+`INSIGHT_MAX_SEARCH_CALLS`, `INSIGHT_MAX_RESULT_CHARS`, `INSIGHT_MAX_CONTEXT_CHARS`,
+and `INSIGHT_RUN_TIMEOUT_SECONDS` variables are ignored, including in existing
+environment files. LangGraph requires an integer recursion ceiling; the graph
+and app use the platform maximum (`sys.maxsize`) to avoid a practical loop cap.
 
 Version-2 runs reuse `multi_game_analysis`; version-1 reports and endpoints remain
 separate and intact. Snapshots include the exact prompt and a stored prompt hash.
@@ -99,7 +104,8 @@ environment's `tracer_session_name` as `LANGSMITH_PROJECT`, as for the other coa
 The test suite uses an isolated PostgreSQL schema, the real OpenAI SDK with a
 mock HTTP transport, and a local LangSmith recorder. It checks multi-turn search,
 history continuity, schema and citation validation, usage aggregation, snapshots,
-idempotency, resets, and tracing without provider charges.
+idempotency, resets, and tracing without provider charges. Long-run tests exercise
+30 searches and history beyond 300,000 characters, with and without checkpointing.
 
 A bounded live smoke test on synthetic data also completed two Responses calls
 and one search, with nine graph/model/tool spans and per-call token usage read
