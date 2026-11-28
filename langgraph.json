@@ -2,7 +2,8 @@
   "dependencies": ["./backend"],
   "graphs": {
     "chess_coach": "backend.coach.graph:graph",
-    "multi_game_coach": "backend.multi_game.graph:graph"
+    "multi_game_coach": "backend.multi_game.graph:graph",
+    "analytics_coach": "backend.insights.graph:graph"
   },
   "env": ".env"
 }

@@ -284,6 +284,17 @@ CREATE INDEX IF NOT EXISTS multi_game_analysis_history ON multi_game_analysis(us
 CREATE UNIQUE INDEX IF NOT EXISTS multi_game_analysis_active ON multi_game_analysis(username)
     WHERE status IN ('queued', 'running');
 
+-- Version 2 is the analytics investigator; legacy reports remain readable.
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS workflow_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS request_id TEXT;
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS progress JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS investigation JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS trace_url TEXT;
+ALTER TABLE multi_game_analysis ADD COLUMN IF NOT EXISTS prompt_version TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS multi_game_request ON multi_game_analysis(username,request_id)
+    WHERE request_id IS NOT NULL;
+
 INSERT INTO schema_migrations(name) VALUES ('analytics_relational_v1') ON CONFLICT DO NOTHING;
 
 -- Dashboard summaries: one row per player and time control, rebuilt atomically

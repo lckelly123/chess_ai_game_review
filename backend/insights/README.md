@@ -1,0 +1,106 @@
+# Analytics coach
+
+**Coach’s insight** at the top of Analytics starts one background investigation for
+the selected player, speed, and exact time control, then opens its saved response.
+Navigation, polling, refresh, and history reads do not start model calls. Repeating
+the same request ID is idempotent; an active run for the same scope is reopened.
+A different active scope for that player returns a conflict. Use one API worker.
+
+The agent receives the raw seven datasets, definitions, and coverage. Its only
+tool is `search_mistakes`. The same model can search repeatedly before returning
+`tactical_insights` and `positional_insights`. Final evidence references use
+`game_id`, `move_number`, and `player_color`; every cited decision must have been
+returned with saved position and played-move explanations. A recurring finding
+requires at least two distinct decisions. Empty finding arrays are valid.
+
+## Data and search
+
+One repeatable-read transaction captures the selected games, analytics, and error
+records in `multi_game_analysis.input_snapshot`. The snapshot is server-side:
+the initial model input contains no individual reviews. Queries search the frozen
+records, preserving consistency while imports and coaching continue. Capturing
+the source game rows under shared locks ensures a concurrent reset either
+invalidates the newly saved run or prevents its creation from stale source data.
+
+All shared filter keys are required arrays, with `[]` meaning unrestricted.
+Values within arrays and classification branches combine with OR; separate
+filters and fields within a branch combine with AND. Tactical branches have
+`directions` and `motifs`; positional branches have `objectives`; an unclassified
+branch has only its `kind`. Unsupported values and fields are rejected.
+
+Search results contain only `total_matches` and `results`. Each record contains
+game/move/color/time-class metadata, classifications, complete saved review text,
+and played/top engine evaluations. CP and mate scores remain separate and are
+player-relative. Bounded/unusable scores are null. Engine candidates retain rank
+order and are separate from coaching candidates. No FEN, board, raw PV, severity,
+or internal move IDs are exposed. Missing explanations stay null and cannot
+support citations. No Stockfish work or individual coaching is triggered.
+
+There are no limit/offset parameters. A successful query returns every match;
+`query_too_broad` returns no records and asks the model to narrow the filters.
+Response/context limits are character budgets, not exact model token estimates.
+The provider also rejects oversized requests rather than truncating history.
+Saved app responses also carry opponent/date labels for evidence navigation.
+These display labels are outside the model input, tool results, and final report schema.
+
+## Runtime and storage
+
+`prepare_snapshot → call_model ↔ search_mistakes → validate_report` is one
+LangGraph graph. Responses function calls are executed by the application and
+their outputs, original call items, and encrypted reasoning items are carried
+into subsequent requests with `store=false`. The final turn disables tools so
+the model can finish using inspected evidence. Refusals, invalid citations,
+incomplete responses, or exhausted limits cannot be saved as completed reports.
+
+Defaults are `gpt-6-astra`, xhigh reasoning, 12 model calls, 24 searches, 16,384
+output tokens per call, 600 seconds per provider call, 1,200 seconds per run,
+60,000 characters per complete search result and 300,000 characters of history.
+All are configured by the `INSIGHT_*` variables in `.env.example`.
+
+Version-2 runs reuse `multi_game_analysis`; version-1 reports and endpoints remain
+separate and intact. Snapshots include the exact prompt and a stored prompt hash.
+Progress, aggregate usage, complete search arguments/results, trace identifiers,
+and the final report are durable. Resets remove affected reports and cancel app
+tasks; guarded updates cannot recreate removed runs. Restarted app jobs become
+interrupted and require an explicit new run. No automatic provider retries occur.
+
+Endpoints:
+
+- `POST /api/analytics/insights`: username, optional time_class/time_control, UUID request_id.
+- `GET /api/analytics/insights?username=...`: saved version-2 history.
+- `GET /api/analytics/insights/{id}?username=...`: progress and report.
+- `GET /api/analytics/insights/availability?username=...`: reviewed-error count, with optional scope filters.
+
+## LangSmith Studio and tracing
+
+Select **analytics_coach** in the existing Studio server. Run against a saved
+app snapshot with `{"snapshot_id":"<run id>"}`, or prepare a fresh snapshot with
+`{"username":"player","time_class":"rapid","time_control":"600"}`.
+Omit scope filters for all controls. Every invocation clears its previous
+conversation, evidence, and optional input scope, including reused Studio threads.
+Studio executions return graph state and do not create or overwrite app reports.
+
+The Studio container now receives the same PostgreSQL settings as the app and
+waits for the database. The app initializes the additive schema; start the app
+before using the new graph against a fresh database. Graph import itself performs
+no database or model calls. App requests still execute the graph directly and
+do not depend on the Studio server or automatically create Studio threads.
+
+Enable the existing `LANGSMITH_TRACING`, API key, endpoint/workspace, and project
+settings. The graph emits nested model spans through `wrap_openai`, and each
+executed search has an explicit `tool` span containing its filters and result.
+Provider usage includes cached/reasoning detail when supplied; run totals sum
+each call once. LangSmith calculates costs when model pricing is available.
+The response screen links to the saved root trace when tracing is enabled.
+Trace contents include coaching evidence; prompts and responses are sent to
+the configured LangSmith project. Existing agent-based workspaces can use the
+environment's `tracer_session_name` as `LANGSMITH_PROJECT`, as for the other coach.
+
+The test suite uses an isolated PostgreSQL schema, the real OpenAI SDK with a
+mock HTTP transport, and a local LangSmith recorder. It checks multi-turn search,
+history continuity, schema and citation validation, usage aggregation, snapshots,
+idempotency, resets, and tracing without provider charges.
+
+A bounded live smoke test on synthetic data also completed two Responses calls
+and one search, with nine graph/model/tool spans and per-call token usage read
+back from LangSmith. Continuations serialize SDK fields using their API aliases.

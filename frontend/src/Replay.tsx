@@ -22,14 +22,14 @@ const coachModelLabel = (model: string) => COACH_MODELS.find(option => option.va
 const VARIATION_STEP_MS = 1000;
 type VariationPlayback = { sequence: PvSequence; step: number; gamePly: number; responseId: string; ownerUci: string };
 
-export default function Replay({ game, username }: { game: GameDetail; username: string }) {
+export default function Replay({ game, username, initialPly }: { game: GameDetail; username: string; initialPly?: number }) {
   const player = perspective(game, username);
   const color = player.isWhite ? 'white' : 'black';
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(() => game.engine_analyses?.[color] ?? null);
   const [analysisError, setAnalysisError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [navigation, dispatch] = useReducer(replayNavigation, undefined, () =>
-    restoreReplay(replayStops(game.positions), Number(readStored(`position:${game.id}`))));
+    restoreReplay(replayStops(game.positions), initialPly ?? Number(readStored(`position:${game.id}`))));
   const { ply, playing, stops } = navigation;
   const boardPosition = game.positions[ply];
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);

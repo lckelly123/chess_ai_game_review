@@ -4,6 +4,8 @@ import { BrandKnight } from './Board';
 import Replay from './Replay';
 import GameAnalysisAction from './GameAnalysisAction';
 import Analytics from './Analytics';
+import CoachInsights from './CoachInsights';
+import { analyticsPlayer, evidencePly, readInsightRoute } from './insightsData';
 import { api, perspective, readStored, timeControl } from './types';
 import type { GameDetail } from './types';
 import AccountDialog from './AccountDialog';
@@ -15,7 +17,11 @@ import { resetCoachSpeech } from './useCoachSpeech';
 
 function readReplayRoute() {
   const match = window.location.hash.match(/^#game\/([\w-]+)(?:\?(.*))?$/);
-  return match ? { id: match[1], username: new URLSearchParams(match[2]).get('player') || readStored('username') } : null;
+  if (!match) return null;
+  const query = new URLSearchParams(match[2]);
+  const back = query.get('return');
+  return {id: match[1], username: query.get('player') || readStored('username'), move: query.get('move'), color: query.get('color'),
+    returnTo: back && readInsightRoute(back) ? back : '#games'};
 }
 
 export default function App() {
@@ -23,7 +29,8 @@ export default function App() {
     sync, selectAccount, reloadLibrary} = useGameLibrary();
   const [accountOpen, setAccountOpen] = useState(false);
   const [replayRoute, setReplayRoute] = useState(readReplayRoute);
-  const [analyticsOpen, setAnalyticsOpen] = useState(() => ['#analytics', '#lessons', '#lessons/multi-game'].includes(window.location.hash));
+  const [insightRoute, setInsightRoute] = useState(() => readInsightRoute(window.location.hash));
+  const [analyticsOpen, setAnalyticsOpen] = useState(() => /^#analytics(?:[/?]|$)/.test(window.location.hash) || ['#lessons', '#lessons/multi-game'].includes(window.location.hash));
   const [devOpen, setDevOpen] = useState(() => window.location.hash === '#dev');
   const [detail, setDetail] = useState<GameDetail | null>(null);
   const [search, setSearch] = useState('');
@@ -38,6 +45,8 @@ export default function App() {
   const wasOutsideLibrary = useRef(!!replayRoute || analyticsOpen || devOpen);
   const reloadLibraryRef = useRef(reloadLibrary);
   reloadLibraryRef.current = reloadLibrary;
+  const selectAccountRef = useRef(selectAccount);
+  selectAccountRef.current = selectAccount;
 
   useEffect(() => {
     const reset = (result: AnalysisReset) => {
@@ -64,7 +73,10 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       if (['#lessons', '#lessons/multi-game'].includes(window.location.hash)) window.history.replaceState(null, '', '#analytics');
-      setReplayRoute(readReplayRoute()); setAnalyticsOpen(window.location.hash === '#analytics');
+      const routedPlayer = analyticsPlayer(window.location.hash);
+      if (routedPlayer) selectAccountRef.current(routedPlayer);
+      setReplayRoute(readReplayRoute()); setAnalyticsOpen(/^#analytics(?:[/?]|$)/.test(window.location.hash));
+      setInsightRoute(readInsightRoute(window.location.hash));
       setDevOpen(window.location.hash === '#dev');
     };
     navigate();
@@ -85,8 +97,8 @@ export default function App() {
       window.scrollTo(0, libraryPosition.current.page);
     }
     wasOutsideLibrary.current = !!replayRoute || analyticsOpen || devOpen;
-    document.title = devOpen ? 'Chess study — Dev' : analyticsOpen ? 'Chess study — Analytics' : replayRoute ? 'Chess study — Game replay' : 'Chess study — Your game library';
-  }, [replayRoute, analyticsOpen, devOpen]);
+    document.title = devOpen ? 'Chess study — Dev' : insightRoute ? 'Chess study — Coach’s insight' : analyticsOpen ? 'Chess study — Analytics' : replayRoute ? 'Chess study — Game replay' : 'Chess study — Your game library';
+  }, [replayRoute, analyticsOpen, devOpen, insightRoute]);
 
   useEffect(() => {
     if (!replayRoute) { setDetail(null); setDetailError(''); setDetailLoading(false); return; }
@@ -104,6 +116,7 @@ export default function App() {
     selectAccount(value);
     setSearch(''); setSpeed('all'); setResult('all');
     if (replayRoute) window.location.hash = '#games';
+    else if (analyticsOpen) window.location.hash = '#analytics';
   }
 
   const filtered = games.filter(game => {
@@ -127,7 +140,9 @@ export default function App() {
     </header>
     {accountOpen && <AccountDialog username={username} profiles={profiles} onSave={saveAccount} onClose={() => setAccountOpen(false)}/>}
     <main className={`app-layout ${replayRoute ? 'replay-layout' : 'library-layout'}`}>
-      {devOpen ? <Dev/> : analyticsOpen ? <Analytics key={`${username}:${revision}`} username={username} profilesLoading={profilesLoading}
+      {devOpen ? <Dev/> : insightRoute ? <CoachInsights key={`${insightRoute.id}:${insightRoute.scope.username || username}:${revision}`}
+        scope={{...insightRoute.scope, username: insightRoute.scope.username || username}} runId={insightRoute.id}/>
+      : analyticsOpen ? <Analytics key={`${username}:${revision}`} username={username} profilesLoading={profilesLoading}
         profileError={profileError} onRetryProfiles={reloadLibrary}/>
       : !replayRoute ? <div className="library">
         <div className="library-heading"><div><h1>Your game library</h1><p>Your games, ready for a closer look.</p></div>
@@ -168,8 +183,10 @@ export default function App() {
         </section>
         <footer className="library-footer">Independent project. Not affiliated with Chess.com.</footer>
       </div> : <div className="workspace" ref={workspaceRef} tabIndex={-1} aria-label="Game replay workspace">
-        <nav className="replay-navigation" aria-label="Game navigation"><a className="back-link" href="#games"><ArrowLeft size={17}/> Back to games</a></nav>
-        {detailError ? <div className="workspace-loading" role="alert"><CircleAlert size={28}/><h1>Could not open this game</h1><p>{detailError}</p><button className="secondary-button" onClick={() => setRevision(r => r + 1)}>Try again</button></div> : detailLoading || !detail || detail.id !== replayRoute.id ? <div className="workspace-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Setting up the board…</p></div> : <Replay key={`${detail.id}:${replayRoute.username}`} game={detail} username={replayRoute.username}/>}
+        <nav className="replay-navigation" aria-label="Game navigation"><a className="back-link" href={replayRoute.returnTo}><ArrowLeft size={17}/>
+          {replayRoute.returnTo === '#games' ? 'Back to games' : 'Back to insight'}</a></nav>
+        {detailError ? <div className="workspace-loading" role="alert"><CircleAlert size={28}/><h1>Could not open this game</h1><p>{detailError}</p><button className="secondary-button" onClick={() => setRevision(r => r + 1)}>Try again</button></div> : detailLoading || !detail || detail.id !== replayRoute.id ? <div className="workspace-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Setting up the board…</p></div> : <Replay key={`${detail.id}:${replayRoute.username}:${replayRoute.move}:${replayRoute.color}`} game={detail} username={replayRoute.username}
+          initialPly={evidencePly(detail.moves, replayRoute.move, replayRoute.color)}/>}
       </div>}
     </main>
   </>;

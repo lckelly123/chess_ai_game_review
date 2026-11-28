@@ -21,11 +21,11 @@ logger = logging.getLogger(__name__)
 ACTIVE = {"queued", "running"}
 
 
-def failure_message(exc: Exception) -> str:
+def failure_message(exc: Exception, *, model: str = MODEL) -> str:
     if isinstance(exc, (CoachConfigurationError, AuthenticationError)):
         return "Coach configuration is missing or invalid. Check the API key and settings, then run again."
     if isinstance(exc, (PermissionDeniedError, NotFoundError)):
-        return f"The configured OpenAI project cannot access {MODEL}. Check model access, then run again."
+        return f"The configured OpenAI project cannot access {model}. Check model access, then run again."
     if isinstance(exc, RateLimitError):
         return "OpenAI's rate limit or usage quota was reached. Check your API usage, then run again."
     if isinstance(exc, APITimeoutError):

@@ -24,7 +24,7 @@ docker compose down
 
 Games and coach feedback are stored in PostgreSQL's `postgres-data` named volume and survive ordinary container recreation and `docker compose down`. **`docker compose down -v` deletes the named volumes.** PostgreSQL is reachable only on the Compose network by default. The opening screen is the game library. The frontend remembers the selected player and each game's replay position in the browser. This is a single-user local application: the app port binds to loopback by default, and there is no app authentication. Do not expose it publicly without adding access controls.
 
-Set `PORT`, `STUDIO_PORT`, or a descriptive `CHESSCOM_USER_AGENT` in `.env` as needed. Both published ports bind to loopback; if you change `STUDIO_PORT`, use that port in Studio's `baseUrl`. The `db` service runs PostgreSQL 18; the app waits for its health check before starting. Studio starts independently of the app/database and keeps its development threads and checkpoints in the separate `studio-data` volume, which survives ordinary restarts and `docker compose down`. Rebuild with the usual command after code or dependency changes so both services use the same updated graph.
+Set `PORT`, `STUDIO_PORT`, or a descriptive `CHESSCOM_USER_AGENT` in `.env` as needed. Both published ports bind to loopback; if you change `STUDIO_PORT`, use that port in Studio's `baseUrl`. The `db` service runs PostgreSQL 18; the app and Studio wait for its health check before starting. Studio uses the database for analytics investigations; the app initializes its schema. Studio keeps its development threads and checkpoints in the separate `studio-data` volume, which survives ordinary restarts and `docker compose down`. Rebuild with the usual command after code or dependency changes so both services use the same updated graph.
 
 ### Relational analytics storage
 
@@ -137,6 +137,20 @@ Ordered attempts, technical grading failures, and the final Best, Excellent or G
 `POST /api/games/{game_id}/analysis` takes `{"username":"player","model":"gpt-6-astra"}` (model optional) and returns a saved background job. `GET /api/games/{game_id}/analysis?username=player` returns progress and results without engine or model work. Summaries retain selected-player `total`, `completed`, and quality `counts`, add `opponent_total` and `opponent_completed`, and include `coach_total` and `coach_completed`. A null opponent total identifies older runs whose opponent coverage has not been checked. The job is completed only after both sides' engine results and eligible player coaching are saved. The game-list API includes a compact `analysis` summary, and game detail includes `engine_analyses` keyed by player color plus saved `coach_responses`. The server derives positions and moves from the stored PGN and rejects players outside the game.
 
 All engine evidence now lives once per recorded move in `game_moves`; `analysis_jobs` holds only background progress and coaching ownership. Both player views reuse the same rows. Stored CP/mate scores use White’s perspective, including bound reversal for Black; API adapters supply the mover-relative evidence expected by grading and coaching. Raw PGN hashes and separate reset generations prevent stale writes. Analysis is resumable, and the single-API-worker requirement remains.
+
+## Coach’s insight in Analytics
+
+Click **Coach’s insight** at the top of Analytics to investigate the selected
+player and time controls. The agent starts with the seven statistical datasets,
+searches saved error reviews as needed, and produces tactical and positional
+findings with references to specific game moves. A dedicated screen shows
+progress, the completed report, supporting examples, saved history, and a
+LangSmith trace link when tracing is enabled. Reloading or leaving the screen
+does not start another generation. No new engine or individual review work runs.
+
+The independent **analytics_coach** graph is available in LangSmith Studio with
+the same search loop. See [contracts, API, limits, and Studio inputs](backend/insights/README.md).
+New reports are versioned separately from the existing multi-game history.
 
 ## Lessons
 

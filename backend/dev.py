@@ -28,6 +28,9 @@ def create_dev_router(coach_lock: asyncio.Lock) -> APIRouter:
             run_ids = await run_in_threadpool(state.db.analysis_reset_runs, game_id)
             pending = [task for (target, _), task in games.active.items() if game_id is None or target == game_id]
             pending += [reports.active[run_id] for run_id in run_ids if run_id in reports.active]
+            insights = getattr(state, "insights", None)
+            if insights:
+                pending += [insights.active[run_id] for run_id in run_ids if run_id in insights.active]
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
