@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { api } from './types';
-import { analyticsHref, evidenceHref, insightActive, insightHref, scopeLabel } from './insightsData';
+import { analyticsHref, evidenceHref, insightActive, insightHref, scopeLabel, scopeParams } from './insightsData';
 import type { CoachInsight, InsightGameLabel, InsightRun, InsightScope } from './insightsData';
 import './insights.css';
 
@@ -32,12 +32,16 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [startError, setStartError] = useState('');
+  const [available, setAvailable] = useState<number | null>(null);
+  const [availabilityError, setAvailabilityError] = useState('');
   const [posting, setPosting] = useState(false);
   const [revision, setRevision] = useState(0);
   const pending = useRef(false);
   const requestId = useRef('');
   const heading = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
+  const currentScope = run?.scope ?? scope;
+  const scopeKey = scopeParams(currentScope).toString();
   useEffect(() => { mounted.current = true; heading.current?.focus(); return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -64,8 +68,17 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [scope.username, runId, revision]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setAvailable(null); setAvailabilityError('');
+    if (currentScope.username) void api<{reviewed_errors: number}>(`/api/analytics/insights/availability?${scopeKey}`, {signal: controller.signal})
+      .then(result => { if (!controller.signal.aborted) setAvailable(result.reviewed_errors); })
+      .catch(err => { if (!controller.signal.aborted) setAvailabilityError(err.message); });
+    return () => controller.abort();
+  }, [scopeKey, currentScope.username, revision]);
+
   async function start() {
-    if (pending.current || !scope.username) return;
+    if (pending.current || !scope.username || loading || error || !available || active) return;
     pending.current = true; setPosting(true); setStartError(''); requestId.current ||= crypto.randomUUID();
     try {
       const created = await api<InsightRun>('/api/analytics/insights', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -78,7 +91,6 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
       if (mounted.current) setPosting(false);
     }
   }
-  const currentScope = run?.scope ?? scope;
   const running = run && insightActive(run);
   const active = runs.find(insightActive);
   const report = run?.status === 'completed' ? run.report : null;
@@ -90,8 +102,10 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
       <h1 ref={heading} tabIndex={-1}>Coach’s insight</h1>
       <p>Patterns in your decisions, grounded in your reviewed games.</p>
     </div>
-      {run && !running && <button className="secondary-button" disabled={posting || !!active} onClick={() => void start()}>
-        {posting ? <LoaderCircle size={16} className="spin"/> : <RefreshCw size={16}/>}Run again
+      {scope.username && !running && <button className={run ? 'secondary-button' : 'primary-button'}
+        disabled={posting || loading || !!error || !!active || !available} onClick={() => void start()}
+        aria-describedby={available === 0 ? 'insight-unavailable' : undefined}>
+        {posting ? <><LoaderCircle size={16} className="spin"/>Starting…</> : run ? <><RefreshCw size={16}/>Run again</> : <>Run analysis <ArrowRight size={16}/></>}
       </button>}
     </div>
     <div className="insight-scope"><p><strong>{scope.username || 'Select an account'}</strong><span>{scopeLabel(currentScope)}</span></p>
@@ -101,6 +115,10 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
     {error && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div><p>{error}</p>
       <button className="text-button" onClick={() => setRevision(n => n + 1)}>Try again</button></div></div>}
     {startError && <p className="insight-message error" role="alert">{startError}</p>}
+    {availabilityError && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div>
+      <p>Could not check saved reviews. {availabilityError}</p>
+      <button className="text-button" onClick={() => setRevision(n => n + 1)}>Try again</button></div></div>}
+    {available === 0 && <p id="insight-unavailable" className="insight-message">Analyze games with saved error reviews for this selection before running an investigation.</p>}
     {loading && !run && <p className="insight-message" role="status"><LoaderCircle size={18} className="spin"/>Loading saved responses…</p>}
     {running && <div className="insight-working" role="status"><LoaderCircle size={22} className="spin"/>
       <div><h2>{run.status === 'queued' ? 'Your investigation is queued' : 'Investigating your saved mistakes'}</h2>
@@ -118,8 +136,12 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
       <InsightSection title="Positional insights" items={report.positional_insights} username={scope.username} returnTo={insightHref(currentScope, run!.id)} games={run!.game_labels}/>
     </div>}
     {run && traceUrl && <a className="insight-trace" href={traceUrl} target="_blank" rel="noreferrer">View trace in LangSmith <ArrowUpRight size={14}/></a>}
-    {!loading && !error && !runs.length && <div className="insight-empty"><h2>No saved insights yet</h2>
-      <p>Choose Coach’s insight in Analytics to investigate your saved error reviews.</p><a className="back-link" href={analyticsHref(scope)}>Go to analytics <ArrowUpRight size={15}/></a></div>}
+    {!loading && !error && !run && <div className="insight-empty">
+      <h2>{active ? 'An investigation is already running' : runs.length ? 'Start a new investigation' : 'No saved insights yet'}</h2>
+      {active ? <><p>You can open the current investigation to follow its progress.</p>
+        <a className="back-link" href={insightHref(active.scope, active.id)}>View current investigation <ArrowUpRight size={15}/></a></>
+        : <p>Choose Run analysis to investigate saved error reviews for the player and time controls shown above.</p>}
+    </div>}
     {runs.length > 0 && <section className="insight-history" aria-labelledby="insight-history-title"><h2 id="insight-history-title">Previous responses</h2>
       <ul>{runs.map(item => <li key={item.id}><a href={insightHref(item.scope, item.id)} aria-current={runId === item.id ? 'page' : undefined}>
         <span><time dateTime={item.created_at}>{dateLabel(item.created_at)}</time><span>{scopeLabel(item.scope)}</span></span>

@@ -178,8 +178,7 @@ export default function Analytics({username, profilesLoading, profileError, onRe
     <div className="library-heading"><div><h1>Analytics</h1><p>See where your decisions go wrong, across your games.</p></div>
       {username && <div className="analytics-header-actions">
         <button className="secondary-button" disabled={loading || profilesLoading} onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''}/>Refresh</button>
-        <InsightLauncher key={`${username}:${effectiveSpeed}:${effectiveControl}`} scope={insightScope}
-          ready={!!data && !loading && !profilesLoading && !error && !profileError} updatedAt={data?.updated_at ?? null}/>
+        <InsightLauncher scope={insightScope}/>
       </div>}
     </div>
     {(error || profileError) && <div className="sync-notice" role="alert"><CircleAlert size={18}/><div><p>{profileError || error}</p>
