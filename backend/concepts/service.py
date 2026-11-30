@@ -107,5 +107,5 @@ class ConceptClassificationService:
                     logger.warning("Position concept classification failed (%s).", type(exc).__name__)
                     await database_call(self.db.fail_concept_classification, move,
                         "Position classification could not finish. Saved reviews are kept; resume to try again.")
-                    # The database pauses this game's remaining positions on a
-                    # failure; other games can still finish without retry loops.
+                    # Pause this player's remaining positions on a failure;
+                    # other players and games can finish without retry loops.

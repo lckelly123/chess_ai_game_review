@@ -28,12 +28,17 @@ MULTI_GAME_COLUMNS = """id, username, status, input_snapshot -> 'summary' AS sum
 PENDING_CONCEPTS = """FROM game_moves m JOIN games g USING(game_id)
     WHERE m.phase_before='middlegame' AND m.position_concepts IS NULL AND m.concept_status='not_run'
       AND m.engine_status='completed' AND m.engine_pgn_hash=g.pgn_hash
-      AND (EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id
+      AND (EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.player_color=m.color
                    AND j.concept_requested AND j.status='completed')
-           OR (%s AND NOT EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.concept_requested)
-               AND (m.coach_metadata IS NOT NULL OR
-                    EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.status='completed'))))
-      AND NOT EXISTS (SELECT 1 FROM game_moves failed WHERE failed.game_id=m.game_id AND failed.concept_status='failed')"""
+           OR (%s AND NOT EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id
+                                  AND j.player_color=m.color AND j.concept_requested)
+               AND ((m.coach_metadata IS NOT NULL AND EXISTS (
+                         SELECT 1 FROM profile_games p WHERE p.game_id=m.game_id
+                           AND p.username=LOWER(CASE m.color WHEN 'white' THEN g.white_username ELSE g.black_username END)))
+                    OR EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id
+                                AND j.player_color=m.color AND j.status='completed'))))
+      AND NOT EXISTS (SELECT 1 FROM game_moves failed WHERE failed.game_id=m.game_id
+                       AND failed.color=m.color AND failed.concept_status='failed')"""
 
 
 def value(item):
@@ -299,7 +304,7 @@ class Database:
         job["completed"] = sum(r["n"] for r in counts if r["color"] == color)
         job["opponent_completed"] = sum(r["n"] for r in counts if r["color"] != color)
         job["counts"] = {r["move_quality"].lower(): r["n"] for r in counts if r["color"] == color and r["move_quality"]}
-        job.update(Database._concept_progress(db, game["game_id"], job["status"]))
+        job.update(Database._concept_progress(db, game["game_id"], color, job["status"]))
         return job
 
     def _job(self, db, game, color):
@@ -312,7 +317,7 @@ class Database:
         job["opponent_moves"] = {str(row["decision_ply"]): engine_result(row) for row in rows if row["color"] != color}
         job["completed"] = len(job["moves"])
         job["counts"] = quality_counts(job["moves"])
-        job.update(self._concept_progress(db, game["game_id"], job["status"]))
+        job.update(self._concept_progress(db, game["game_id"], color, job["status"]))
         final = next((r["engine_final_position"] for r in rows if r["engine_final_position"]), None)
         job["statistics"] = None
         if final:
@@ -437,17 +442,17 @@ class Database:
             db.execute("UPDATE analysis_jobs SET status=%s,error=%s,updated_at=clock_timestamp() WHERE game_id=%s AND player_color=%s AND pgn_hash=%s", (status, error, game_id, color, fingerprint))
 
     @staticmethod
-    def _concept_progress(db, game_id, review_status):
+    def _concept_progress(db, game_id, color, review_status):
         request = db.execute("""SELECT BOOL_OR(concept_requested) AS requested,
             BOOL_OR(concept_requested AND status='completed') AS ready
-            FROM analysis_jobs WHERE game_id=%s""", (game_id,)).fetchone()
+            FROM analysis_jobs WHERE game_id=%s AND player_color=%s""", (game_id, color)).fetchone()
         counts = db.execute("""SELECT COUNT(*) AS total,
             COUNT(*) FILTER (WHERE position_concepts IS NOT NULL) AS completed,
             COUNT(*) FILTER (WHERE concept_status='running') AS running,
             COUNT(*) FILTER (WHERE concept_status='failed') AS failed,
             COUNT(*) FILTER (WHERE engine_status<>'completed') AS missing_engine,
             MAX(concept_error) AS error
-            FROM game_moves WHERE game_id=%s AND phase_before='middlegame'""", (game_id,)).fetchone()
+            FROM game_moves WHERE game_id=%s AND color=%s AND phase_before='middlegame'""", (game_id, color)).fetchone()
         status = ("completed" if counts["completed"] == counts["total"] else
                   "paused" if not request["requested"] and not classification_enabled()
                       or request["requested"] and not request["ready"] and review_status == "completed" else
@@ -463,7 +468,7 @@ class Database:
             db.execute("""UPDATE analysis_jobs SET concept_requested=TRUE
                 WHERE game_id=%s AND player_color=%s AND pgn_hash=%s""", (game_id, color, fingerprint))
             db.execute("""UPDATE game_moves SET concept_status='not_run',concept_error=NULL
-                WHERE game_id=%s AND concept_status='failed' AND position_concepts IS NULL""", (game_id,))
+                WHERE game_id=%s AND color=%s AND concept_status='failed' AND position_concepts IS NULL""", (game_id, color))
 
     def has_pending_concepts(self):
         with self.connection() as db:
