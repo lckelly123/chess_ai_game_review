@@ -4,5 +4,5 @@ import os
 
 
 def classification_enabled():
-    """Automatic paid classification requires an explicit deployment opt-in."""
+    """Allow unrequested historical backfill in addition to Analyze requests."""
     return os.getenv("CONCEPT_CLASSIFICATION_ENABLED", "false").strip().lower() in {"true", "1", "yes", "on"}

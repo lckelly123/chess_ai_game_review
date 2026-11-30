@@ -142,7 +142,9 @@ class GameAnalysisService:
                          for ply, move in enumerate(detail["moves"]) if move["color"] != color]
             row = await run_in_threadpool(self.db.begin_game_analysis, game_id, color, fingerprint, len(targets), len(opponents))
             if self.concepts is not None:
-                await self.concepts.retry(game_id)
+                # Persist this game's requested final stage. The classifier
+                # waits for completed coaching before claiming any positions.
+                await self.concepts.retry(game_id, color, fingerprint)
                 row = await run_in_threadpool(self.db.game_analysis, game_id, color, fingerprint)
             if (row["status"] == "completed" and row.get("coach_completed", 0) >= coaching_total(row)
                     and row.get("coach_version") == COACH_CONTRACT_VERSION

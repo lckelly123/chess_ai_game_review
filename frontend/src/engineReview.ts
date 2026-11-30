@@ -7,8 +7,7 @@ export const acceptableQuality = (quality?: MoveQuality | null) => quality === '
 export const analysisActive = (analysis?: GameAnalysisSummary | null) => analysis?.status === 'queued' || analysis?.status === 'running'
   || analysis?.concept_status === 'queued' || analysis?.concept_status === 'running';
 export const coachingPending = (analysis?: GameAnalysisSummary | null) => (analysis?.coach_completed ?? 0) < (analysis?.coach_total ?? 0);
-export const conceptsPending = (analysis?: GameAnalysisSummary | null) => analysis?.concept_status !== 'paused'
-  && (analysis?.concept_completed ?? 0) < (analysis?.concept_total ?? 0);
+export const conceptsPending = (analysis?: GameAnalysisSummary | null) => (analysis?.concept_completed ?? 0) < (analysis?.concept_total ?? 0);
 export const opponentAnalysisPending = (analysis?: GameAnalysisSummary | null) => !!analysis &&
   (analysis.opponent_total === null || (analysis.opponent_completed ?? 0) < (analysis.opponent_total ?? 0));
 
@@ -25,6 +24,7 @@ export function analysisProgress(analysis: GameAnalysisSummary) {
   if (analysis.status === 'running') return `Analyzing ${completed}/${total} moves`;
   if (analysis.status === 'completed' && !opponentAnalysisPending(analysis) && conceptsPending(analysis)) {
     const progress = `${analysis.concept_completed ?? 0}/${analysis.concept_total} middlegame positions`;
+    if (analysis.concept_status === 'paused') return `Classification not started · ${progress}`;
     if (analysis.concept_status === 'failed') return `Classification paused · ${progress}`;
     if (analysis.concept_status === 'running') return `Classifying ${progress}`;
     return `Classification queued · ${progress}`;

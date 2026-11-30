@@ -24,7 +24,7 @@ from backend.main import create_app
 from backend.tests.position_fixtures import position_evidence
 from backend.tests.test_app import raw_game
 from backend.tests.test_coach import completed_response
-from backend.tests.test_game_analysis import evidence, fake_coach
+from backend.tests.test_game_analysis import evidence, fake_coach, FakeCoach
 
 PGN = ('[White "alice"]\n[Black "bob"]\n[Result "1-0"]\n\n'
        '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O '
@@ -113,16 +113,18 @@ def test_classifier_traces_in_the_existing_project_with_move_metadata():
     assert llm["inputs"]["reasoning"] == {"effort": "low"}
 
 
-def reviewed_database(url):
+def final_evidence(pgn):
+    detail = replay(pgn)
+    fen = detail["positions"][-1]["fen"]
+    return position_evaluation(position_evidence(fen), len(detail["moves"]), fen)
+
+
+def reviewed_database(url, number=1):
     db = Database(url)
-    game = normalize_game(raw_game(pgn=PGN), "alice")
+    game = normalize_game(raw_game(number, pgn=PGN), "alice")
     db.save_import("alice", [game], 100)
-    def final(pgn):
-        detail = replay(pgn)
-        fen = detail["positions"][-1]["fen"]
-        return position_evaluation(position_evidence(fen), len(detail["moves"]), fen)
     async def run():
-        service = GameAnalysisService(db, set(), evidence, coach_factory=fake_coach, final_analyzer=final)
+        service = GameAnalysisService(db, set(), evidence, coach_factory=fake_coach, final_analyzer=final_evidence)
         await service.start(game["id"], "alice")
         await asyncio.gather(*list(service.tasks))
     asyncio.run(run())
@@ -132,7 +134,7 @@ def reviewed_database(url):
 
 def rows(db):
     with db.connection() as conn:
-        return conn.execute("SELECT * FROM game_moves ORDER BY decision_ply").fetchall()
+        return conn.execute("SELECT * FROM game_moves ORDER BY game_id, decision_ply").fetchall()
 
 
 class FakeClassifier:
@@ -158,30 +160,122 @@ def classifier_factory(calls, fail_on=None):
 
 
 @pytest.mark.parametrize("setting", [None, "false"])
-def test_disabled_classification_survives_restart_and_review_requests(test_db_url, monkeypatch, setting):
+def test_analyze_requests_only_selected_game_with_backfill_disabled(test_db_url, monkeypatch, setting):
+    db, game = reviewed_database(test_db_url)
+    claimed = db.claim_concept_position()
+    assert claimed["game_id"] == game["id"]
+    assert db.save_concept_classification(claimed, {"concepts": ["pawn_break"], "metadata": {}})
+    _, other = reviewed_database(test_db_url, number=2)
     if setting is None:
         monkeypatch.delenv("CONCEPT_CLASSIFICATION_ENABLED")
     else:
         monkeypatch.setenv("CONCEPT_CLASSIFICATION_ENABLED", setting)
-    db, game = reviewed_database(test_db_url)
-    claimed = db.claim_concept_position()
-    assert db.save_concept_classification(claimed, {"concepts": ["pawn_break"], "metadata": {}})
     before = rows(db)
-    factory = Mock(side_effect=AssertionError("Paused classification must not call the model"))
+    calls = []
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Completed engine and coach results must be reused")
+    options = dict(coach_factory=forbidden, game_engine=forbidden, classifier_factory=classifier_factory(calls))
     for _ in range(2):
-        app = create_app(test_db_url, classifier_factory=factory)
-        with TestClient(app) as client:
-            assert app.state.concepts.worker is None
-            assert not app.state.concepts.enabled
-            result = client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"})
-            assert result.status_code == 202
-            assert result.json()["concept_status"] == "paused"
-            assert result.json()["concept_completed"] == 1
-            app.state.concepts.notify()
-            assert not app.state.concepts.wake.is_set()
+        with TestClient(create_app(test_db_url, **options)) as client:
+            saved = client.get(f'/api/games/{game["id"]}/analysis?username=alice').json()
+            assert saved["concept_status"] == "paused" and saved["concept_completed"] == 1
             assert client.get("/api/health").json() == {"status": "ok"}
-    factory.assert_not_called()
+    assert not calls and not db.has_pending_concepts()
     assert rows(db) == before
+    with TestClient(create_app(test_db_url, **options)) as client:
+        result = client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"})
+        assert result.status_code == 202 and result.json()["concept_status"] == "queued"
+        saved = wait_analysis(client, game, lambda row: row["concept_status"] == "completed")
+        assert saved["concept_completed"] == saved["concept_total"]
+        assert client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"}).status_code == 202
+        assert calls == [row["decision_ply"] for row in before if row["game_id"] == game["id"]
+                         and row["phase_before"] == "middlegame" and row["position_concepts"] is None]
+    after = rows(db)
+    assert [row for row in after if row["game_id"] == other["id"]] == [row for row in before if row["game_id"] == other["id"]]
+    for original, updated in zip(before, after):
+        assert original["coach_metadata"] == updated["coach_metadata"]
+        assert original["engine_analyzed_at"] == updated["engine_analyzed_at"]
+    assert next(row for row in after if row["move_id"] == claimed["move_id"])["position_concepts"] == ["pawn_break"]
+
+
+def wait_analysis(client, game, predicate):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        saved = client.get(f'/api/games/{game["id"]}/analysis?username=alice').json()
+        if predicate(saved):
+            return saved
+        time.sleep(0.02)
+    pytest.fail(f"Analysis did not finish: {saved}")
+
+
+@pytest.mark.parametrize("coach_fails", [False, True])
+@pytest.mark.parametrize("automatic_backfill", ["false", "true"])
+def test_analyze_classifies_after_successful_coaching(test_db_url, monkeypatch, coach_fails, automatic_backfill):
+    monkeypatch.setenv("CONCEPT_CLASSIFICATION_ENABLED", automatic_backfill)
+    monkeypatch.setattr("backend.game_analysis.analyze_final_position", final_evidence)
+    db = Database(test_db_url)
+    game = normalize_game(raw_game(pgn=PGN), "alice")
+    db.save_import("alice", [game], 100)
+    events, calls = [], []
+
+    class Coach(FakeCoach):
+        async def analyze(self, *args, **kwargs):
+            assert not calls
+            events.append("coach")
+            if coach_fails and len(events) == 2:
+                raise RuntimeError("coach failed")
+            return await super().analyze(*args, **kwargs)
+
+    class Classifier(FakeClassifier):
+        async def classify(self, *args, **kwargs):
+            saved = db.game_analysis(game["id"], "white", pgn_fingerprint(game["pgn"]))
+            assert saved["status"] == "completed"
+            assert saved["coach_completed"] > 0
+            events.append("classify")
+            return await super().classify(*args, **kwargs)
+
+    @asynccontextmanager
+    async def coach_factory(*args, **kwargs):
+        yield Coach()
+
+    @asynccontextmanager
+    async def classifier():
+        yield Classifier(calls)
+
+    with TestClient(create_app(test_db_url, game_engine=evidence, coach_factory=coach_factory,
+                               classifier_factory=classifier)) as client:
+        assert client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"}).status_code == 202
+        if coach_fails:
+            saved = wait_analysis(client, game, lambda row: row["status"] == "failed")
+            assert saved["coach_completed"] == 1
+            assert not calls and not db.has_pending_concepts() and db.claim_concept_position() is None
+            assert client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"}).status_code == 202
+        saved = wait_analysis(client, game, lambda row: row["concept_status"] == "completed")
+        assert saved["coach_completed"] == saved["coach_total"]
+        assert calls and events.index("classify") > max(i for i, event in enumerate(events) if event == "coach")
+
+
+def test_requested_classification_resumes_after_restart_and_reset_clears_request(test_db_url, monkeypatch):
+    monkeypatch.setenv("CONCEPT_CLASSIFICATION_ENABLED", "false")
+    db, game = reviewed_database(test_db_url)
+    fingerprint = pgn_fingerprint(game["pgn"])
+    # A failed job for the other player must not make this completed review ineligible.
+    db.begin_game_analysis(game["id"], "black", fingerprint, 19, 19)
+    db.set_game_analysis_status(game["id"], "black", fingerprint, "failed", "old failure")
+    db.retry_concept_classification(game["id"], "black", fingerprint)
+    assert not db.has_pending_concepts()
+    assert db.game_analysis(game["id"], "white", fingerprint)["concept_status"] == "paused"
+    db.retry_concept_classification(game["id"], "white", fingerprint)
+    claimed = db.claim_concept_position()  # Simulate shutdown during the model call.
+    assert claimed is not None
+    calls = []
+    with TestClient(create_app(test_db_url, classifier_factory=classifier_factory(calls))) as client:
+        saved = wait_analysis(client, game, lambda row: row["concept_status"] == "completed")
+        assert len(calls) == saved["concept_total"]
+    db.reset_analysis(game["id"])
+    assert not db.has_pending_concepts()
+    with db.connection() as conn:
+        assert not conn.execute("SELECT 1 FROM analysis_jobs WHERE concept_requested").fetchall()
 
 
 def test_startup_backfills_completed_reviews_for_both_sides_without_rerunning_coach(test_db_url):
@@ -230,7 +324,7 @@ def test_failed_classification_resumes_only_missing_positions_and_reset_rejects_
         assert saved["concept_status"] == "failed" and saved["concept_completed"] == 1
         await service._drain()
         assert len(calls) == 2
-        await service.retry(game["id"])
+        await service.retry(game["id"], "white", pgn_fingerprint(game["pgn"]))
         await service._drain()
         assert calls.count(calls[0]) == 1 and calls.count(calls[1]) == 2
         assert db.game_analysis(game["id"], "white", pgn_fingerprint(game["pgn"]))["concept_status"] == "completed"

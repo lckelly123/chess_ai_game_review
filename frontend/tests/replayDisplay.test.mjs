@@ -118,7 +118,7 @@ test('practice conceals concepts, and pending, empty and failed classifications 
   assert.match(render(1, withConcepts(null, 'running'), replayGame.black, true), /Waiting for classification/);
   assert.match(render(1, withConcepts(null, 'not_run'), replayGame.black, true), /Not classified yet/);
   assert.match(render(1, withConcepts(null, 'failed'), replayGame.black, true), /Classification paused/);
-  assert.match(render(1, withConcepts(null, 'paused'), replayGame.black, true), /Automatic classification is paused/);
+  assert.match(render(1, withConcepts(null, 'paused'), replayGame.black, true), /Start classification from the game library/);
   assert.match(render(1, withConcepts(['pawn_break'], 'paused'), replayGame.black, true), /<li>Pawn break<\/li>/);
 });
 
@@ -150,7 +150,7 @@ test('all saved endgame labels are readable even when concept generation is paus
       engine_analyses: {black: {status: 'completed', concept_status: 'paused', moves: {}, opponent_moves: {}}}};
     const html = render(1, game);
     assert.ok(html.includes(`<p class="endgame-type">${label}</p>`));
-    assert.doesNotMatch(html, /Automatic classification is paused|Waiting for classification|Concepts are classified for middlegame positions/);
+    assert.doesNotMatch(html, /Start classification from the game library|Waiting for classification|Concepts are classified for middlegame positions/);
   }
 });
 
