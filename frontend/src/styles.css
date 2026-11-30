@@ -200,6 +200,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .practice-card h3 { font-size: 18px; font-weight: 700; line-height: 1.4; }
 .practice-card-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .practice-overview { margin-top: 10px; }
+.practice-show-answer { margin-top: 16px; min-height: 44px; }
 .practice-feedback { margin-top: 12px; color: var(--accent); }
 .practice-panel > button { margin-top: 16px; }
 .piece { width: 100%; height: 100%; display: block; position: relative; pointer-events: none; }

@@ -26,6 +26,8 @@ export default function PracticeCard({ practice, original, overview, speechId = 
         }}>Show all</button>}
       </div>
       {overview && <p className="practice-overview">{speech.content}</p>}
+      <button type="button" className="secondary-button practice-show-answer" disabled={!practice.active || practice.busy}
+        onClick={practice.revealAnswer}>Show answer</button>
     </section>
     <p className={message && !practice.error ? 'practice-feedback' : 'visually-hidden'} role="status">{practice.error ? '' : practice.loading ? 'Loading legal moves…' : message}</p>
     {practice.error && <p className="coach-error" role="alert">{practice.error} {practice.loading && <button type="button" className="text-button" onClick={practice.retry}>Retry</button>}</p>}

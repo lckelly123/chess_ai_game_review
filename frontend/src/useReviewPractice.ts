@@ -14,7 +14,9 @@ export function useReviewPractice(gameId: string, color: string, ply: number, fe
   const [reviews, setReviews] = useState<Record<string, ReviewSession | null>>({});
   const attempts = sessions[key] ?? sessionAttempts(initialReview, []);
   const complete = practiceComplete(attempts);
-  const active = eligible && !complete;
+  const [answerKey, setAnswerKey] = useState<string | null>(null);
+  const answerRevealed = answerKey === key;
+  const active = eligible && !complete && !answerRevealed;
   const [context, setContext] = useState<{key: string; data: PracticeContext} | null>(null);
   const [error, setError] = useState<{key: string; message: string} | null>(null);
   const [revision, setRevision] = useState(0);
@@ -26,6 +28,7 @@ export function useReviewPractice(gameId: string, color: string, ply: number, fe
 
   useEffect(() => {
     setPreview(null);
+    setAnswerKey(null);
     setRevealedKey(null);
     setPendingKey(null);
     return () => { request.current?.abort(); request.current = null; };
@@ -115,6 +118,10 @@ export function useReviewPractice(gameId: string, color: string, ply: number, fe
 
   async function repeatReview() {
     if (busy || transitioning) return;
+    if (answerRevealed && !complete) {
+      setAnswerKey(null); setError(null);
+      return;
+    }
     setPendingKey(key);
     try {
       const review = await api<ReviewSession>(`${endpoint}/reviews`, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -122,7 +129,7 @@ export function useReviewPractice(gameId: string, color: string, ply: number, fe
       if (currentKey.current !== key) return;
       setReviews(current => ({...current, [key]: review}));
       setSessions(current => ({...current, [key]: sessionAttempts(review, legalMoves)}));
-      setPreview(null); setRevealedKey(null); setError(null);
+      setPreview(null); setAnswerKey(null); setRevealedKey(null); setError(null);
       setRevision(value => value + 1);
     } catch (err) {
       if (currentKey.current !== key) return;
@@ -130,11 +137,16 @@ export function useReviewPractice(gameId: string, color: string, ply: number, fe
     } finally { if (currentKey.current === key) setPendingKey(null); }
   }
 
-  return {active, complete, attempts, legalMoves, shownMove, busy, phase, inPractice: eligible && (active || !!currentPreview),
+  function revealAnswer() {
+    if (!active || busy || transitioning || request.current) return;
+    setAnswerKey(key); setError(null);
+  }
+
+  return {active, complete, answerRevealed, attempts, legalMoves, shownMove, busy, phase, inPractice: eligible && (active || !!currentPreview),
     animation: currentPreview ? {uci: phase === 'replaying' ? original : currentPreview.move.uci, reverse: phase === 'reverting'} : undefined,
     checking: pendingKey === key, justCompleted: revealedKey === key,
     inputDisabled: !active || transitioning || busy || pendingKey !== null || !legalMoves.length,
     error: error?.key === key ? error.message : '', loading: active && context?.key !== key,
     reviewNumber: reviews[key]?.review_number ?? 1,
-    retry: () => setRevision(value => value + 1), attemptMove, repeatReview};
+    retry: () => setRevision(value => value + 1), attemptMove, repeatReview, revealAnswer};
 }

@@ -67,6 +67,7 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
   const [variation, setVariation] = useState<VariationPlayback | null>(null);
   const preview = useMovePreview(`${game.id}:${ply}:${position.fen}:${coachResponse?.response_id ?? (engineReview ? engineSelectionId(engineReview) : '')}:${practice.inPractice}`, reducedMotion);
   const boardColumn = useRef<HTMLDivElement>(null);
+  const coachResult = useRef<HTMLDivElement>(null);
   const candidate = coachResponse ? visibleCandidate(candidateSelection, coachResponse, position.fen, practice.inPractice)
     : visibleEngineCandidate(candidateSelection, engineReview, position.fen, practice.inPractice);
   const candidateName = candidate ? coachResponse?.candidate_san?.[candidate.uci]
@@ -102,6 +103,10 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
   }, [ply, coachResponse?.response_id, engineReview?.fen, engineReview?.played_move, practice.inPractice]);
 
   useEffect(() => { if (practice.inPractice) dispatch({type: 'pause'}); }, [practice.inPractice]);
+
+  useEffect(() => {
+    if (practice.answerRevealed) coachResult.current?.querySelector<HTMLElement>('.coach-card-body')?.focus({preventScroll: true});
+  }, [practice.answerRevealed]);
 
   function selectCandidate(uci: string) {
     if (!coachResponse && !engineReview) return;
@@ -288,11 +293,11 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
           <button type="button" className="text-button" disabled={submitting} onClick={() => void resumeAnalysis()}>{submitting ? 'Starting…' : 'Analyze remaining moves'}</button></p>}
         {(analysisError || analysis?.error || analysis?.concept_error) && <p className="coach-error" role="alert">{analysisError || analysis?.error || analysis?.concept_error} Return to the library to resume.</p>}
         <div className="coach-content-layout">
-        <div className="coach-result" aria-busy={analyzing && !coachResponse}>
+        <div className="coach-result" aria-busy={analyzing && !coachResponse} ref={coachResult}>
           {playedMove ? practice.inPractice ? <PracticeCard key={speechId} practice={practice} original={playedMove}
             overview={coachResponse?.teaching?.position_overview} speechId={speechId} reducedMotion={reducedMotion}/>
           : <div key={speechId} className={practice.justCompleted ? 'coach-review-reveal' : undefined}><div>
-            {practice.complete && <p><button type="button" className="text-button" disabled={practice.busy}
+            {(practice.complete || practice.answerRevealed) && <p><button type="button" className="text-button" disabled={practice.busy}
               onClick={() => void practice.repeatReview()}>Practice again</button></p>}
             {practice.error && <p className="coach-error" role="alert">{practice.error}</p>}
             <CoachCards response={coachResponse} engineReview={engineReview} engineMode={!!analysis || opponentMove} opponent={opponentMove} reviewedMove={playedMove} pending={analyzing && !coachResponse} selectedUci={candidate?.uci} onSelectCandidate={selectCandidate} transitioning={false}
