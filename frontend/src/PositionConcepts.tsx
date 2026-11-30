@@ -23,6 +23,7 @@ export default function PositionConcepts({concepts, move, phase, concealed, stat
     : !eligible ? 'Concepts are classified for middlegame positions.'
     : concealed ? 'Finish this practice to reveal the concepts.'
     : concepts?.length === 0 ? 'No priority concepts identified.'
+    : status === 'paused' ? 'Automatic classification is paused.'
     : status === 'failed' ? 'Classification paused. Resume it from the game library.'
     : status === 'queued' || status === 'running' ? 'Waiting for classification…'
     : 'Not classified yet.';

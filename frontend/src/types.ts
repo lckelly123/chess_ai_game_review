@@ -47,7 +47,7 @@ export type GameAnalysisSummary = {
   opponent_total?: number | null; opponent_completed?: number;
   coach_total: number; coach_completed: number;
   concept_total?: number; concept_completed?: number;
-  concept_status?: 'not_run' | 'queued' | 'running' | 'completed' | 'failed'; concept_error?: string | null;
+  concept_status?: 'not_run' | 'queued' | 'running' | 'completed' | 'failed' | 'paused'; concept_error?: string | null;
   error: string | null; updated_at: string;
 };
 export type PositionEvaluation = {

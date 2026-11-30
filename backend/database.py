@@ -20,6 +20,7 @@ from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLIC
 from .game_analysis import analysis_result, analysis_summary, coaching_total, pgn_fingerprint, quality_counts
 from .game_statistics import STATISTICS_VERSION, build_statistics
 from .analytics import refresh_games, refresh_player, read_player
+from .concepts import classification_enabled
 from .concepts.classifier import ConceptOutput
 
 MULTI_GAME_COLUMNS = """id, username, status, input_snapshot -> 'summary' AS summary,
@@ -437,10 +438,11 @@ class Database:
             MAX(concept_error) AS error
             FROM game_moves WHERE game_id=%s AND phase_before='middlegame'""", (game_id,)).fetchone()
         status = ("completed" if counts["completed"] == counts["total"] else
+                  "paused" if not classification_enabled() else
                   "running" if counts["running"] else "failed" if counts["failed"] else
                   "queued" if review_status == "completed" and not counts["missing_engine"] else "not_run")
         return {"concept_total": counts["total"], "concept_completed": counts["completed"],
-                "concept_status": status, "concept_error": counts["error"]}
+                "concept_status": status, "concept_error": None if status == "paused" else counts["error"]}
 
     def retry_concept_classification(self, game_id):
         with self.connection() as db:
