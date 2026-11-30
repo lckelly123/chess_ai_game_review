@@ -32,7 +32,7 @@ export default function PositionConcepts({concepts, move, phase, endgameType, co
     : concealed ? endgame ? 'Finish this practice to reveal the endgame type.' : 'Finish this practice to reveal the concepts.'
     : endgame ? 'Endgame type unavailable.'
     : concepts?.length === 0 ? 'No priority concepts identified.'
-    : status === 'paused' ? 'Automatic classification is paused.'
+    : status === 'paused' ? 'Start classification from the game library.'
     : status === 'failed' ? 'Classification paused. Resume it from the game library.'
     : status === 'queued' || status === 'running' ? 'Waiting for classification…'
     : 'Not classified yet.';

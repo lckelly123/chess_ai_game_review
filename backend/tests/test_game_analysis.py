@@ -85,7 +85,7 @@ class MemoryDatabase:
     def has_pending_concepts(self):
         return False
 
-    def retry_concept_classification(self, game_id):
+    def retry_concept_classification(self, game_id, color, fingerprint):
         pass
 
     def mark_engine_move(self, *args):

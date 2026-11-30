@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (game_id, player_color)
 );
+-- Analyze explicitly requests the final concept stage; old jobs stay idle.
+ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS concept_requested BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS profiles (username TEXT PRIMARY KEY, last_synced BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS profile_games (
     username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,

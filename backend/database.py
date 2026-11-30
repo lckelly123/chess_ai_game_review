@@ -28,8 +28,11 @@ MULTI_GAME_COLUMNS = """id, username, status, input_snapshot -> 'summary' AS sum
 PENDING_CONCEPTS = """FROM game_moves m JOIN games g USING(game_id)
     WHERE m.phase_before='middlegame' AND m.position_concepts IS NULL AND m.concept_status='not_run'
       AND m.engine_status='completed' AND m.engine_pgn_hash=g.pgn_hash
-      AND (m.coach_metadata IS NOT NULL OR
-           EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.status='completed'))
+      AND (EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id
+                   AND j.concept_requested AND j.status='completed')
+           OR (%s AND NOT EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.concept_requested)
+               AND (m.coach_metadata IS NOT NULL OR
+                    EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.status='completed'))))
       AND NOT EXISTS (SELECT 1 FROM game_moves failed WHERE failed.game_id=m.game_id AND failed.concept_status='failed')"""
 
 
@@ -435,6 +438,9 @@ class Database:
 
     @staticmethod
     def _concept_progress(db, game_id, review_status):
+        request = db.execute("""SELECT BOOL_OR(concept_requested) AS requested,
+            BOOL_OR(concept_requested AND status='completed') AS ready
+            FROM analysis_jobs WHERE game_id=%s""", (game_id,)).fetchone()
         counts = db.execute("""SELECT COUNT(*) AS total,
             COUNT(*) FILTER (WHERE position_concepts IS NOT NULL) AS completed,
             COUNT(*) FILTER (WHERE concept_status='running') AS running,
@@ -443,25 +449,32 @@ class Database:
             MAX(concept_error) AS error
             FROM game_moves WHERE game_id=%s AND phase_before='middlegame'""", (game_id,)).fetchone()
         status = ("completed" if counts["completed"] == counts["total"] else
-                  "paused" if not classification_enabled() else
+                  "paused" if not request["requested"] and not classification_enabled()
+                      or request["requested"] and not request["ready"] and review_status == "completed" else
                   "running" if counts["running"] else "failed" if counts["failed"] else
                   "queued" if review_status == "completed" and not counts["missing_engine"] else "not_run")
         return {"concept_total": counts["total"], "concept_completed": counts["completed"],
                 "concept_status": status, "concept_error": None if status == "paused" else counts["error"]}
 
-    def retry_concept_classification(self, game_id):
+    def retry_concept_classification(self, game_id, color, fingerprint):
         with self.connection() as db:
+            if not self._current(db, game_id, fingerprint):
+                return
+            db.execute("""UPDATE analysis_jobs SET concept_requested=TRUE
+                WHERE game_id=%s AND player_color=%s AND pgn_hash=%s""", (game_id, color, fingerprint))
             db.execute("""UPDATE game_moves SET concept_status='not_run',concept_error=NULL
                 WHERE game_id=%s AND concept_status='failed' AND position_concepts IS NULL""", (game_id,))
 
     def has_pending_concepts(self):
         with self.connection() as db:
-            return db.execute(f"SELECT EXISTS (SELECT 1 {PENDING_CONCEPTS}) AS pending").fetchone()["pending"]
+            return db.execute(f"SELECT EXISTS (SELECT 1 {PENDING_CONCEPTS}) AS pending",
+                              (classification_enabled(),)).fetchone()["pending"]
 
     def claim_concept_position(self):
         with self.connection() as db:
             row = db.execute(f"""SELECT m.*, g.analysis_revision {PENDING_CONCEPTS}
-                ORDER BY g.imported_at, m.game_id, m.decision_ply LIMIT 1 FOR UPDATE OF m SKIP LOCKED""").fetchone()
+                ORDER BY g.imported_at, m.game_id, m.decision_ply LIMIT 1 FOR UPDATE OF m SKIP LOCKED""",
+                (classification_enabled(),)).fetchone()
             if row is None:
                 return None
             position = engine_result(row)["position_evidence"]
