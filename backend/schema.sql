@@ -145,6 +145,10 @@ CREATE TABLE IF NOT EXISTS game_moves (
         OR (top_5_uci IS NOT NULL AND num_nonnulls(top_5_cp,top_5_mate)=1))
 );
 CREATE INDEX IF NOT EXISTS game_moves_coaching ON game_moves(game_id, coach_error_category) WHERE coach_metadata IS NOT NULL;
+-- Phase 1 board feature; independent of engine/model analysis and its resets.
+ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS endgame_type TEXT
+    CHECK (endgame_type IS NULL OR (phase_before='endgame' AND
+        endgame_type IN ('pawn','queen','rook','bishop','knight','queen_rook','other')));
 -- Additive: existing engine evidence and coach reviews remain intact.
 ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS position_concepts JSONB
     CHECK (jsonb_typeof(position_concepts)='array');

@@ -14,6 +14,7 @@ from .analysis_storage import engine_columns, engine_result, derived_columns, or
 from .ingestion import import_records, game_api
 from .chess_games import parse_game, replay
 from .opening_classification import OPENING_MIGRATION, classify_opening
+from .endgame_classification import ENDGAME_MIGRATION, classify_endgame
 from .coach.context import COACH_CONTRACT_VERSION, context_key
 from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLICY
 from .game_analysis import analysis_result, analysis_summary, coaching_total, pgn_fingerprint, quality_counts
@@ -58,6 +59,7 @@ class Database:
             db.execute("SELECT pg_advisory_xact_lock(7420918001)")
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
             self._upgrade_opening_names(db)
+            self._upgrade_endgame_types(db)
             self._upgrade_move_quality(db)
             migration = "dashboard_analytics_v1"
             if not db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (migration,)).fetchone():
@@ -83,6 +85,20 @@ class Database:
                     WHERE game_id=%s AND opening_name IS DISTINCT FROM %s""",
                     (opening, game["game_id"], opening))
         db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (OPENING_MIGRATION,))
+
+    @staticmethod
+    def _upgrade_endgame_types(db):
+        """Backfill Phase 1 material types once without changing saved analysis."""
+        if db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (ENDGAME_MIGRATION,)).fetchone():
+            return
+        with db.cursor(name="endgame_type_backfill") as moves:
+            moves.execute("""SELECT move_id, fen_before, phase_before FROM game_moves
+                WHERE phase_before='endgame' ORDER BY move_id""")
+            for move in moves:
+                endgame_type = classify_endgame(chess.Board(move["fen_before"]), move["phase_before"])
+                db.execute("UPDATE game_moves SET endgame_type=%s WHERE move_id=%s",
+                           (endgame_type, move["move_id"]))
+        db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (ENDGAME_MIGRATION,))
 
     @staticmethod
     def _upgrade_move_quality(db):

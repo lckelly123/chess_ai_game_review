@@ -18,6 +18,29 @@ once under the schema transaction and advisory lock. It changes only
 practice history are preserved. The existing game API exposes the name as
 `opening` (an empty string for null). No engine, model or network calls are needed.
 
+## Endgame types
+
+`game_moves.endgame_type` is a Phase 1 board feature describing `fen_before`,
+calculated during import alongside `phase_before` and material counts. Only
+positions already in the endgame phase receive a type. Opening and middlegame
+positions have `NULL`; unmatched endgames receive `other`.
+
+The single-position classifier adapts the bundled Lichess puzzler material rules:
+`pawn`, `queen`, `rook`, `bishop`, and `knight` allow only kings, optional pawns,
+and the named piece type, which must be present (including a pawn for `pawn`).
+`queen_rook` requires exactly one queen across both sides, at least one rook,
+and no minor pieces. All other combinations, including bare kings and two
+queens with rooks, receive `other`. Pieces need not be present on both sides.
+The type is recomputed at each decision, so exchanges and promotions can change
+it while the game remains in the endgame phase.
+
+The `lichess_endgame_types_v1` startup migration adds the classifications to
+existing endgame rows using saved `fen_before` and `phase_before`, once under
+the schema transaction and advisory lock. It updates only `endgame_type`;
+move IDs, source data, engine evidence, coaching, concepts, and practice history
+are preserved. Reimports recalculate it, while analysis resets retain it.
+Import and backfill require no engine, model, or network calls.
+
 ## Dashboard summaries
 
 The Analytics tab reads seven persisted tables. Every table has one row per
@@ -79,7 +102,7 @@ erDiagram
 
 | Phase | Trigger | Reads | Writes |
 | --- | --- | --- | --- |
-| 1: import | Import or account sync | Provider payload and PGN | `games` source fields and every `game_moves` source/clock/board field |
+| 1: import | Import or account sync | Provider payload and PGN | `games` source fields and every `game_moves` source/clock/board field, including `phase_before` and `endgame_type` |
 | 2.0: engine | Analyze/resume game, or explicit game-linked coaching needing evidence | Recorded pre-move position and original UCI | Per-move top-five and played CP/mate/depth/bound/PV columns, search provenance, status and final-board evidence |
 | 2.5: metrics | Successful evidence persistence; complete timeline | Saved engine scores | Move quality, pre-move sharpness score/classification, both game accuracy fields |
 | 3: coaching | Selected player error, or explicit game-linked coach request | Position, preceding move, approved engine moves, original move | Explanations, candidates, category and subcategory, exact raw response, model/usage/version metadata |
