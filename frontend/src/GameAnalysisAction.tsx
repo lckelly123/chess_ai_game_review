@@ -63,7 +63,7 @@ export default function GameAnalysisAction({game, username, onUpdate, onOpen}: {
   return <>
     <div className="game-analysis-actions">
       {!done && <button type="button" className="analyze-button" onClick={start} disabled={active || submitting}
-        title="Analyze both players’ moves, coach your errors, and classify middlegame positions."
+        title="Analyze both players’ moves and coach your errors."
         aria-label={`${coachOnly ? 'Coach flagged moves in' : analysis ? 'Resume analysis of' : 'Analyze'} game against ${opponent}`}>
         {active || submitting ? <><LoaderCircle size={13} className="spin"/> {analysis?.status === 'queued' || analysis?.concept_status === 'queued' ? 'Queued' : classifyOnly ? 'Classifying…' : coachOnly ? 'Coaching…' : 'Analyzing…'}</> : classifyOnly ? 'Resume classification' : coachOnly && analysis?.status === 'completed' ? 'Coach flagged moves' : analysis ? 'Resume analysis' : 'Analyze game'}
       </button>}

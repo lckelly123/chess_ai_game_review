@@ -7,7 +7,8 @@ export const acceptableQuality = (quality?: MoveQuality | null) => quality === '
 export const analysisActive = (analysis?: GameAnalysisSummary | null) => analysis?.status === 'queued' || analysis?.status === 'running'
   || analysis?.concept_status === 'queued' || analysis?.concept_status === 'running';
 export const coachingPending = (analysis?: GameAnalysisSummary | null) => (analysis?.coach_completed ?? 0) < (analysis?.coach_total ?? 0);
-export const conceptsPending = (analysis?: GameAnalysisSummary | null) => (analysis?.concept_completed ?? 0) < (analysis?.concept_total ?? 0);
+export const conceptsPending = (analysis?: GameAnalysisSummary | null) => analysis?.concept_status !== 'paused'
+  && (analysis?.concept_completed ?? 0) < (analysis?.concept_total ?? 0);
 export const opponentAnalysisPending = (analysis?: GameAnalysisSummary | null) => !!analysis &&
   (analysis.opponent_total === null || (analysis.opponent_completed ?? 0) < (analysis.opponent_total ?? 0));
 

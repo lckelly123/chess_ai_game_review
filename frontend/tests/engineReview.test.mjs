@@ -99,6 +99,10 @@ test('classification keeps completed reviews polling and makes failed backfills 
   assert.equal(analysisActive({...analysis, concept_status: 'failed'}), false);
   assert.equal(analysisActive({...analysis, concept_status: 'completed', concept_completed: 30}), false);
   assert.equal(conceptsPending({...analysis, concept_completed: 30}), false);
+  const paused = {...analysis, concept_status: 'paused'};
+  assert.equal(analysisActive(paused), false);
+  assert.equal(conceptsPending(paused), false);
+  assert.equal(analysisProgress(paused), '60 moves analyzed · 5 coach reviews saved');
 });
 
 test('live automatic reviews merge without replacing a newer manual response', () => {

@@ -6,6 +6,7 @@ import logging
 
 from starlette.concurrency import run_in_threadpool
 
+from . import classification_enabled
 from .classifier import CONCEPT_VERSION, open_classifier
 
 logger = logging.getLogger(__name__)
@@ -28,19 +29,25 @@ class ConceptClassificationService:
         self.tasks = tasks
         self.reviews = reviews
         self.classifier_factory = classifier_factory or open_classifier
+        self.enabled = classification_enabled()
         self.wake = asyncio.Event()
         self.worker = None
 
     def start(self):
+        if not self.enabled:
+            return
         self.worker = asyncio.create_task(self._run())
         self.tasks.add(self.worker)
         self.worker.add_done_callback(self.tasks.discard)
         self.notify()
 
     def notify(self):
-        self.wake.set()
+        if self.enabled:
+            self.wake.set()
 
     async def retry(self, game_id):
+        if not self.enabled:
+            return
         await database_call(self.db.retry_concept_classification, game_id)
         self.notify()
 
@@ -74,7 +81,7 @@ class ConceptClassificationService:
                 self.reviews.coach_lock.release()
 
     async def _drain(self):
-        while True:
+        while self.enabled:
             # Await the whole review queue, not just the game being classified.
             # Shielding keeps a classifier shutdown from cancelling review jobs.
             reviews = [task for task in self.reviews.active.values() if not task.done()]
