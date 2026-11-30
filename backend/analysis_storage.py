@@ -103,7 +103,8 @@ def engine_result(row):
                                          "played_move_in_top": any(c["uci"] == row["uci"] for c in candidates),
                                          "played_evaluation_source": row.get("played_evaluation_source"),
                                          "move_quality_policy": PLAYER_QUALITY_POLICY})
-    return {"fen": row["fen_before"], "played_move": row["uci"], "position_evidence": position, "stockfish": stockfish}
+    return {"fen": row["fen_before"], "played_move": row["uci"], "position_evidence": position, "stockfish": stockfish,
+            "position_concepts": row.get("position_concepts")}
 
 
 def derived_columns(row):

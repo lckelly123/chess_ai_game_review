@@ -26,6 +26,7 @@ from .practice import create_practice_router
 from .multi_game.service import MultiGameService, create_multi_game_router
 from .insights.service import InsightService, create_insight_router
 from .insights.storage import InsightStore
+from .concepts.service import ConceptClassificationService
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -42,7 +43,7 @@ class ImportRequest(BaseModel):
 
 
 def create_app(database_url: str | None = None, transport=None, *, coach_factory=open_coach, game_engine=analyze_game_move,
-               multi_game_analyzer=None, insight_model_call=None, insight_settings=None) -> FastAPI:
+               multi_game_analyzer=None, insight_model_call=None, insight_settings=None, classifier_factory=None) -> FastAPI:
     coach_lock = asyncio.Lock()
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -60,13 +61,19 @@ def create_app(database_url: str | None = None, transport=None, *, coach_factory
             settings=insight_settings, start_lock=app.state.multi_game.start_lock)
         app.state.game_analysis = GameAnalysisService(app.state.db, app.state.tasks, game_engine,
                                                      coach_factory=coach_factory, coach_lock=coach_lock)
+        app.state.concepts = ConceptClassificationService(app.state.db, app.state.tasks, app.state.game_analysis,
+                                                          classifier_factory=classifier_factory)
+        app.state.game_analysis.concepts = app.state.concepts
+        app.state.concepts.start()
         async with httpx.AsyncClient(timeout=20, transport=transport, headers={"User-Agent": os.getenv("CHESSCOM_USER_AGENT", "ChessStudy/0.1 (local game library)"), "Accept": "application/json"}) as client:
             app.state.importer = ChessComImporter(app.state.db, client)
-            yield
-            tasks = list(app.state.tasks)
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                yield
+            finally:
+                tasks = list(app.state.tasks)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
     app = FastAPI(title="Chess Study API", lifespan=lifespan)
     app.include_router(create_coach_router(coach_factory, request_lock=coach_lock))

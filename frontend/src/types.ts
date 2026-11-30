@@ -39,13 +39,15 @@ export type EngineAnalysis = {
 };
 export type CandidateMove = { uci: string; reason: string };
 export type MoveQuality = NonNullable<EngineAnalysis['move_quality']>['status'];
-export type EngineReview = { fen: string; played_move: string; stockfish: EngineAnalysis; position_evidence?: PositionEvidence | null; candidate_positions?: Record<string, Position> };
+export type EngineReview = { fen: string; played_move: string; stockfish: EngineAnalysis; position_evidence?: PositionEvidence | null; candidate_positions?: Record<string, Position>; position_concepts?: string[] | null };
 export type GameAnalysisSummary = {
   game_id: string; player_color: 'white' | 'black';
   status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted';
   total: number; completed: number; counts: Partial<Record<MoveQuality, number>>;
   opponent_total?: number | null; opponent_completed?: number;
   coach_total: number; coach_completed: number;
+  concept_total?: number; concept_completed?: number;
+  concept_status?: 'not_run' | 'queued' | 'running' | 'completed' | 'failed'; concept_error?: string | null;
   error: string | null; updated_at: string;
 };
 export type PositionEvaluation = {
@@ -84,6 +86,7 @@ export type PositionEvidence = {
 };
 export type CoachResponse = {
   fen: string; played_move: string | null; text: string; model: string; response_id: string; created_at: string;
+  position_concepts?: string[] | null;
   stockfish?: EngineAnalysis | null;
   teaching?: PositionTeaching | null;
   move_lines?: Record<string, {san: string[]; positions: Position[]}>;

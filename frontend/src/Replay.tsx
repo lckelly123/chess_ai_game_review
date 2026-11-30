@@ -3,6 +3,7 @@ import { ArrowDownUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, In
 import Board from './Board';
 import GameOverview from './GameOverview';
 import CoachCards from './CoachCards';
+import PositionConcepts from './PositionConcepts';
 import PracticeCard from './PracticeCard';
 import { useReviewPractice } from './useReviewPractice';
 import { useMovePreview } from './useMovePreview';
@@ -48,7 +49,7 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
     for (const saved of Object.values(game.engine_analyses ?? {})) Object.assign(result, saved?.opponent_moves, saved?.moves);
     Object.assign(result, analysis?.opponent_moves, analysis?.moves);
     for (const [key, response] of Object.entries(coachResponses)) {
-      if (!result[key] && response.stockfish && response.played_move) result[key] = {fen: response.fen, played_move: response.played_move, stockfish: response.stockfish, position_evidence: response.position_evidence};
+      if (!result[key] && response.stockfish && response.played_move) result[key] = {fen: response.fen, played_move: response.played_move, stockfish: response.stockfish, position_evidence: response.position_evidence, position_concepts: response.position_concepts};
     }
     return result;
   }, [game.engine_analyses, analysis, coachResponses]);
@@ -285,7 +286,8 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
         {analysis && analyzing && <p className="engine-analysis-progress" role="status">{analysisProgress(analysis)}</p>}
         {opponentAnalysisPending(analysis) && !analyzing && <p className="engine-analysis-progress">Opponent evaluations are not complete.{' '}
           <button type="button" className="text-button" disabled={submitting} onClick={() => void resumeAnalysis()}>{submitting ? 'Starting…' : 'Analyze remaining moves'}</button></p>}
-        {(analysisError || analysis?.error) && <p className="coach-error" role="alert">{analysisError || analysis?.error} Return to the library to resume.</p>}
+        {(analysisError || analysis?.error || analysis?.concept_error) && <p className="coach-error" role="alert">{analysisError || analysis?.error || analysis?.concept_error} Return to the library to resume.</p>}
+        <div className="coach-content-layout">
         <div className="coach-result" aria-busy={analyzing && !coachResponse}>
           {playedMove ? practice.inPractice ? <PracticeCard key={speechId} practice={practice} original={playedMove}
             overview={coachResponse?.teaching?.position_overview} speechId={speechId} reducedMotion={reducedMotion}/>
@@ -302,6 +304,9 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
             <button type="button" disabled={nextReview === undefined} onClick={() => nextReview !== undefined && seek(nextReview)}
               aria-label="Next coached inaccuracy, mistake or blunder"><span>Next review</span><ChevronRight size={22} aria-hidden="true"/></button>
           </nav>}
+        </div>
+        <PositionConcepts concepts={engineReview?.position_concepts} move={playedMove} phase={position.phase}
+          concealed={practice.inPractice} status={analysis?.concept_status}/>
         </div>
       </aside>
     </div>

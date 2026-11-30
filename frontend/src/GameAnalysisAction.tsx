@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import { api, perspective, readStored } from './types';
 import type { Game, GameAnalysis, GameAnalysisSummary, MoveQuality } from './types';
-import { analysisActive, analysisProgress, coachingPending, opponentAnalysisPending, qualityLabels } from './engineReview';
+import { analysisActive, analysisProgress, coachingPending, conceptsPending, opponentAnalysisPending, qualityLabels } from './engineReview';
 
 const qualities: MoveQuality[] = ['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder', 'uncertain'];
 
@@ -16,8 +16,9 @@ export default function GameAnalysisAction({game, username, onUpdate, onOpen}: {
   update.current = onUpdate;
   const analysis = game.analysis;
   const active = analysisActive(analysis);
-  const done = analysis?.status === 'completed' && !coachingPending(analysis) && !opponentAnalysisPending(analysis);
+  const done = analysis?.status === 'completed' && !coachingPending(analysis) && !conceptsPending(analysis) && !opponentAnalysisPending(analysis);
   const coachOnly = analysis?.completed === analysis?.total && !opponentAnalysisPending(analysis) && coachingPending(analysis);
+  const classifyOnly = analysis?.status === 'completed' && !coachingPending(analysis) && !opponentAnalysisPending(analysis) && conceptsPending(analysis);
   const opponent = perspective(game, username).opponent;
   const path = `/api/games/${game.id}/analysis`;
 
@@ -62,9 +63,9 @@ export default function GameAnalysisAction({game, username, onUpdate, onOpen}: {
   return <>
     <div className="game-analysis-actions">
       {!done && <button type="button" className="analyze-button" onClick={start} disabled={active || submitting}
-        title="Analyze both players’ moves and coach your inaccuracies, mistakes, and blunders."
+        title="Analyze both players’ moves, coach your errors, and classify middlegame positions."
         aria-label={`${coachOnly ? 'Coach flagged moves in' : analysis ? 'Resume analysis of' : 'Analyze'} game against ${opponent}`}>
-        {active || submitting ? <><LoaderCircle size={13} className="spin"/> {analysis?.status === 'queued' ? 'Queued' : coachOnly ? 'Coaching…' : 'Analyzing…'}</> : coachOnly && analysis?.status === 'completed' ? 'Coach flagged moves' : analysis ? 'Resume analysis' : 'Analyze game'}
+        {active || submitting ? <><LoaderCircle size={13} className="spin"/> {analysis?.status === 'queued' || analysis?.concept_status === 'queued' ? 'Queued' : classifyOnly ? 'Classifying…' : coachOnly ? 'Coaching…' : 'Analyzing…'}</> : classifyOnly ? 'Resume classification' : coachOnly && analysis?.status === 'completed' ? 'Coach flagged moves' : analysis ? 'Resume analysis' : 'Analyze game'}
       </button>}
       <a className={done ? 'analyze-button' : 'open-game'} data-game-id={game.id} href={`#game/${game.id}?player=${encodeURIComponent(username)}`}
         aria-label={`Open game against ${opponent}`} onClick={onOpen}>{done ? 'Review game' : 'Open game'} <ArrowRight size={14}/></a>
@@ -74,7 +75,7 @@ export default function GameAnalysisAction({game, username, onUpdate, onOpen}: {
       {analysis?.status === 'completed' && <span className="analysis-counts" aria-label="Move classifications">
         {qualities.filter(quality => analysis.counts[quality]).map(quality => <span key={quality} className={`analysis-count ${quality}`}>{analysis.counts[quality]} {qualityLabels[quality]}</span>)}
       </span>}
-      {(error || analysis?.error) && <span className="analysis-error" role="alert">{error || analysis?.error}</span>}
+      {(error || analysis?.error || analysis?.concept_error) && <span className="analysis-error" role="alert">{error || analysis?.error || analysis?.concept_error}</span>}
     </div>}
   </>;
 }

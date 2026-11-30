@@ -52,7 +52,9 @@ def analysis_summary(row: dict | None) -> dict | None:
             "opponent_total": row.get("opponent_total"),
             "opponent_completed": row.get("opponent_completed", len(row.get("opponent_moves", {}))),
             "coach_total": coaching_total({"counts": counts}),
-            "coach_completed": row.get("coach_completed", 0) if row.get("coach_version") == COACH_CONTRACT_VERSION else 0}
+            "coach_completed": row.get("coach_completed", 0) if row.get("coach_version") == COACH_CONTRACT_VERSION else 0,
+            "concept_total": row.get("concept_total", 0), "concept_completed": row.get("concept_completed", 0),
+            "concept_status": row.get("concept_status", "not_run"), "concept_error": row.get("concept_error")}
 
 
 def analysis_result(row: dict | None) -> dict | None:
@@ -109,6 +111,7 @@ class GameAnalysisService:
         self.engine_lock = asyncio.Lock()
         self.coach_factory = coach_factory or open_coach
         self.coach_lock = coach_lock if coach_lock is not None else asyncio.Lock()
+        self.concepts = None
 
     async def game_for_player(self, game_id: str, username: str):
         record = await run_in_threadpool(self.db.game, game_id)
@@ -138,6 +141,9 @@ class GameAnalysisService:
             opponents = [(ply, detail["positions"][ply]["fen"], move["uci"])
                          for ply, move in enumerate(detail["moves"]) if move["color"] != color]
             row = await run_in_threadpool(self.db.begin_game_analysis, game_id, color, fingerprint, len(targets), len(opponents))
+            if self.concepts is not None:
+                await self.concepts.retry(game_id)
+                row = await run_in_threadpool(self.db.game_analysis, game_id, color, fingerprint)
             if (row["status"] == "completed" and row.get("coach_completed", 0) >= coaching_total(row)
                     and row.get("coach_version") == COACH_CONTRACT_VERSION
                     and (row.get("statistics") or {}).get("complete")
@@ -149,6 +155,8 @@ class GameAnalysisService:
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
             task.add_done_callback(lambda finished: self.active.pop(key, None))
+            if self.concepts is not None:
+                task.add_done_callback(lambda finished: self.concepts.notify())
             return analysis_result(row)
 
     async def saved(self, game_id: str, username: str):
