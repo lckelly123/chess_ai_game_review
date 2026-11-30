@@ -8,7 +8,8 @@ export type Game = {
   analysis?: GameAnalysisSummary | null;
   analysis_revision?: number;
 };
-export type Position = { fen: string; last_move: string[] | null; check_square: string | null; phase?: 'opening' | 'middlegame' | 'endgame' };
+export type EndgameType = 'pawn' | 'queen' | 'rook' | 'bishop' | 'knight' | 'queen_rook' | 'other';
+export type Position = { fen: string; last_move: string[] | null; check_square: string | null; phase?: 'opening' | 'middlegame' | 'endgame'; endgame_type?: EndgameType | null };
 export type Move = { ply: number; san: string; uci: string; color: string; number: number; clock_seconds?: number | null; elapsed_seconds?: number | null };
 export type GameDetail = Game & { pgn: string; positions: Position[]; moves: Move[]; coach_responses: Record<string, CoachResponse>; engine_analyses?: Partial<Record<'white' | 'black', GameAnalysis>>; review_sessions?: Record<string, ReviewSession> };
 export type Profile = { username: string; last_synced: number; game_count: number };

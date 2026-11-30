@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import chess
 
 from .chess_games import parse_game
+from .endgame_classification import classify_endgame
 from .game_phase import next_phase
 from .opening_classification import classify_opening
 
@@ -85,7 +86,8 @@ def import_records(record, now):
                "gives_check": board.gives_check(move), "is_castling": board.is_castling(move),
                "promotion_piece": chess.piece_name(move.promotion) if move.promotion else None,
                "legal_moves_before": board.legal_moves.count(), "piece_counts_before": counts,
-               "material_balance_before": material, "phase_before": phase}
+               "material_balance_before": material, "phase_before": phase,
+               "endgame_type": classify_endgame(board, phase)}
         board.push(move)
         row["fen_after"] = board.fen()
         moves.append(row)
