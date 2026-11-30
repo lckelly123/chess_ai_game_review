@@ -83,6 +83,7 @@ erDiagram
 | 2.0: engine | Analyze/resume game, or explicit game-linked coaching needing evidence | Recorded pre-move position and original UCI | Per-move top-five and played CP/mate/depth/bound/PV columns, search provenance, status and final-board evidence |
 | 2.5: metrics | Successful evidence persistence; complete timeline | Saved engine scores | Move quality, pre-move sharpness score/classification, both game accuracy fields |
 | 3: coaching | Selected player error, or explicit game-linked coach request | Position, preceding move, approved engine moves, original move | Explanations, candidates, category and subcategory, exact raw response, model/usage/version metadata |
+| 3.5: concepts | Review queue idle, including startup backfill | Middlegame pre-move position and saved ranked engine evidence | Ordered JSONB concept identifiers and independent classifier status/metadata |
 | 4: practice | Legal submission or deliberate repeat review | Original `move_id` and pre-move position | Review session and ordered submissions, including the final Best, Excellent or Good move |
 
 All schema columns exist from the start. Import creates source rows; engine and coaching enrich them. Practice creates separate session rows. Import never starts an engine or model request. Whole-game analysis evaluates both colors, completes accuracy, then coaches only the selected player's inaccuracies, mistakes and blunders. Direct coaching saves new engine evidence before contacting the model, so a model failure does not lose completed phase 2 work.
@@ -105,6 +106,22 @@ All schema columns exist from the start. Import creates source rows; engine and 
 One current successful response belongs to each recorded move. `coach_output_raw` is the unmodified returned JSON text; queryable fields are populated after validation. The model category and subcategory populate `coach_error_category` and `coach_error_subcategory` directly. Positional errors use `positional` with Attack, Defend, Improve, or Convert; tactical errors retain their motif subcategories. Piece metadata remains separate. The one-time `coach_positional_objectives_v1` migration renames saved `other` errors to `positional`, moves their saved decision context into the subcategory, and removes `coach_decision_context`. Missing historical objectives stay null; raw responses and review history are preserved. Analytics counts positional decision contexts using these saved objectives.
 
 The metadata retains model, response ID, usage, generation time, contract/classification/sharpness versions, prior-move context and the engine evidence identity. A failed or stale generation cannot erase or replace successful coaching. Game-linked reads do not borrow standalone responses from another context.
+
+## Position concepts
+
+`game_moves.position_concepts` is a nullable JSONB array of unique concept identifiers in relevance order. It describes `fen_before`, using `phase_before='middlegame'`, independently of the played move's quality or coach error category. `NULL` is unclassified; `[]` is a successfully processed position with no applicable concepts. A GIN index supports containment and membership queries, for example:
+
+```sql
+SELECT game_id, decision_ply, position_concepts
+FROM game_moves
+WHERE position_concepts @> '["pawn_break", "bishop_play"]'::jsonb;
+```
+
+`concept_status` records not_run/running/completed/failed, `concept_error` stores a safe retry message, and `concept_metadata` retains classifier version, model, reasoning effort, response ID, usage, raw output, generation time and engine evidence timestamp. These columns are added without modifying existing reviews. Reset and replacement engine evidence clear them; stale results cannot restore data after a reset or PGN replacement.
+
+The app starts one classification worker. It waits for all queued engine/coach jobs, shares the direct coach lock, and yields to new review work between calls. It backfills both colors in completed game reviews, plus saved individually coached decisions, using existing engine evidence reoriented to the side to move. Opening and endgame decisions are excluded. A failure pauses that game's remaining classifications; retry processes only missing results. An interrupted in-flight position is made eligible again on startup. The review APIs expose separate `concept_total`, `concept_completed`, `concept_status` and `concept_error` fields, and move evidence includes `position_concepts`.
+
+The classifier uses the supplied prompt unchanged, strict JSON validation, Astra with low reasoning, and no automatic SDK retry. Its root trace and Responses span inherit `LANGSMITH_PROJECT`; root metadata identifies the game, move, decision ply and classifier version. Engine/coach progress stays independent of classifier progress.
 
 ## Review sessions
 

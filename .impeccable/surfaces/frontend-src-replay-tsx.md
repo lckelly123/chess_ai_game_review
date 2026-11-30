@@ -2,7 +2,7 @@
 version: 1
 slug: "frontend-src-replay-tsx"
 primary_target: "frontend/src/Replay.tsx"
-related_targets: ["frontend/src/Board.tsx","frontend/src/GameOverview.tsx","frontend/src/gameOverview.css","frontend/src/overviewData.ts","frontend/src/MoveList.tsx","frontend/src/replayNavigation.ts","frontend/src/engineReview.ts","frontend/src/CoachCards.tsx","frontend/src/useCoachSpeech.tsx","frontend/src/styles.css"]
+related_targets: ["frontend/src/Board.tsx","frontend/src/GameOverview.tsx","frontend/src/gameOverview.css","frontend/src/overviewData.ts","frontend/src/MoveList.tsx","frontend/src/replayNavigation.ts","frontend/src/engineReview.ts","frontend/src/CoachCards.tsx","frontend/src/PositionConcepts.tsx","frontend/src/useCoachSpeech.tsx","frontend/src/styles.css"]
 ---
 
 # Game replay
@@ -16,10 +16,14 @@ This is a user-approved extension of the existing dark study workspace. Preserve
 - THESIS: Inspect every recorded half-move and move directly between saved coaching decisions.
 - OWN-WORLD: Inherit flat dark surfaces, fine outlines, blue selection and focus, existing evaluation colors, and gently rounded panels.
 - STORY: Select an error, try a better move from the original position, watch it undo and the original move replay, then read the saved assessment. Green arrows navigate the selected player's coached errors.
-- FIRST VIEWPORT: Game overview left of the board with exactly matching top and bottom edges; board and controls in the middle; Coach at right, with review arrows below the response. Narrow layouts move Coach below the board, then the overview below the board controls.
+- FIRST VIEWPORT: Game overview left of the board with exactly matching top and bottom edges; board and controls in the middle; Coach at right, with ranked Position concepts beside the response and review arrows below the response. Narrow layouts move Coach below the board, then the overview below the board controls; concepts stacks beneath the response when its container is below 540px.
 - SIGNATURE INTERACTION: A solved exercise holds the better move briefly, reverses it, and replays the original move with sound. The position explanation then types out, followed by the automatically selected played-move assessment. Previously read text appears immediately.
 
 ## Data and behavior
+
+Position concepts displays stored classifications for the selected recorded move's pre-move position, with a Before move caption including its move number and SAN. Human-readable labels remain in saved relevance order, including during alternative or variation previews. The list is concealed throughout unsolved practice and the handoff, then appears with the saved review. Initial positions prompt move selection; non-middlegame positions explain eligibility. An empty saved array means No priority concepts identified. Missing or null data stays distinct: queued/running classification waits, failed classification directs the player to resume from the library, and unavailable data says Not classified yet. Navigation reads saved evidence and does not start classification; incoming analysis updates refresh the list.
+
+The replay outer width is capped at 1880px. The Coach region is 620px wide, becoming 560px at viewport widths of 1500px or less and 330px at 1300px or less. It contains the response and review controls beside a 180px concepts column with a 24px gap and fine vertical divider. At a Coach container width of 610px or less, concepts becomes 160px and the gap 20px; below 540px, it stacks under the response with a fine top divider. The region follows the board column at viewport widths of 1120px or less, so container width controls the concepts arrangement independently of viewport width. Concepts inherits Times New Roman, with an 18px heading, muted 14px caption, and 16px ordered list using existing accent numerals. Overview height queries at 720px and 580px compact its graph and spacing; the summary contains remaining vertical overflow to preserve board alignment. At viewport widths of 760px or less, the overview follows the board controls at natural height.
 
 The game summary shows one shared Opening field above the player names and accuracy, using trimmed `game.opening` or `Unclassified` when absent or blank. Long opening names wrap, including unbroken text. The field inherits DM Sans, the pure-black surface and existing colors, with a muted 10px label and 12px value at weight 550. Compact summaries scroll vertically when needed within the board-aligned panel; mobile retains natural height. No new design tokens are introduced.
 
@@ -40,6 +44,8 @@ Green Previous review and Next review controls target only the selected player's
 Move explanations embed short SAN PV excerpts in double brackets. Each complete excerpt is one inline link, matched against saved legal PV positions. Clicking autoplays the excerpt at one ply per second and holds its final position. A compact status below the board distinguishes variation playback and exposes Back to game and Replay throughout. Canonical game navigation stays unchanged during the demonstration; navigating or selecting another move cancels it. Full engine-continuation lists and the comparison button are removed. Explicit alternative selections animate the current move back to the decision position, then play the chosen move and hold its resulting position. Candidate arrows and square highlights are removed; error squares retain borderless translucent red fill. Selecting the recorded move or toggling the alternative restores the game. Navigation cancels pending animation steps, and reduced motion preserves the sequence without piece movement. Unresolved excerpts stay readable as plain text.
 
 ## Quality bar and evidence
+
+Position concepts extension: 112 frontend tests, 40 focused backend tests, and the production build passed. Supplied browser evidence confirms live saved-result updates, no document overflow or browser errors at 1920px, 1440px, 1024px, 390px, and 320px, concepts beside the response at the three larger widths and below it at both mobile widths, and preserved board/overview alignment where those panels are adjacent. Evidence: `.impeccable/review/concepts-layout-checks.json`, `desktop.png`, `compact.png`, `tablet.png`, `mobile.png`, and `mobile-small.png`. The detector reports only the unchanged neutral Markdown quotation rule. Independent review found no visual or functional issues and requested documentation corrections only; the reviewer scored that documentation fix resolved and returned ship. This extends the existing visual world without a new comp, asset, or seed.
 
 Opening field update: finish reviewer disposition `ship`, with no material findings. Production build and 108 frontend tests passed; detector result: `[]`.
 

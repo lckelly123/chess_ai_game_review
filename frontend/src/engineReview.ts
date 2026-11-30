@@ -4,8 +4,10 @@ import type { CoachResponse, EngineReview, GameAnalysisSummary, Move, MoveQualit
 
 export const qualityLabels: Record<MoveQuality, string> = {best: 'Best', excellent: 'Excellent', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder', uncertain: 'Quality uncertain'};
 export const acceptableQuality = (quality?: MoveQuality | null) => quality === 'best' || quality === 'excellent' || quality === 'good';
-export const analysisActive = (analysis?: GameAnalysisSummary | null) => analysis?.status === 'queued' || analysis?.status === 'running';
+export const analysisActive = (analysis?: GameAnalysisSummary | null) => analysis?.status === 'queued' || analysis?.status === 'running'
+  || analysis?.concept_status === 'queued' || analysis?.concept_status === 'running';
 export const coachingPending = (analysis?: GameAnalysisSummary | null) => (analysis?.coach_completed ?? 0) < (analysis?.coach_total ?? 0);
+export const conceptsPending = (analysis?: GameAnalysisSummary | null) => (analysis?.concept_completed ?? 0) < (analysis?.concept_total ?? 0);
 export const opponentAnalysisPending = (analysis?: GameAnalysisSummary | null) => !!analysis &&
   (analysis.opponent_total === null || (analysis.opponent_completed ?? 0) < (analysis.opponent_total ?? 0));
 
@@ -20,6 +22,12 @@ export function analysisProgress(analysis: GameAnalysisSummary) {
     return `Coaching paused · ${progress}`;
   }
   if (analysis.status === 'running') return `Analyzing ${completed}/${total} moves`;
+  if (analysis.status === 'completed' && !opponentAnalysisPending(analysis) && conceptsPending(analysis)) {
+    const progress = `${analysis.concept_completed ?? 0}/${analysis.concept_total} middlegame positions`;
+    if (analysis.concept_status === 'failed') return `Classification paused · ${progress}`;
+    if (analysis.concept_status === 'running') return `Classifying ${progress}`;
+    return `Classification queued · ${progress}`;
+  }
   if (analysis.status === 'completed') return `${completed} moves analyzed${opponentAnalysisPending(analysis) ? ' · Opponent analysis pending' : analysis.coach_completed ? ` · ${analysis.coach_completed} coach reviews saved` : ''}`;
   return `Paused · ${completed}/${total} moves`;
 }

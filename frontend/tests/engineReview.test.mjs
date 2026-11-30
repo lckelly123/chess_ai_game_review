@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { engineMoves, engineSelectionId, visibleEngineCandidate, errorMarkers, analysisProgress, coachingPending, coachedErrorPlies, mergeCoachResponses } from '../src/engineReview.ts';
+import { engineMoves, engineSelectionId, visibleEngineCandidate, errorMarkers, analysisProgress, analysisActive, coachingPending, conceptsPending, coachedErrorPlies, mergeCoachResponses } from '../src/engineReview.ts';
 import { replayStops, replayNavigation, restoreReplay } from '../src/replayNavigation.ts';
 
 const engineMove = (uci, san, cp, rank) => ({uci, san, rank, depth: 12, score: {cp, mate: null, bound: 'exact'}});
@@ -86,6 +86,19 @@ test('game progress distinguishes pending, active, paused and saved coaching', (
   assert.equal(coachingPending({...analysis, coach_completed: 5}), false);
   assert.equal(analysisProgress({...analysis, coach_completed: 5, status: 'completed'}), '60 moves analyzed · 5 coach reviews saved');
   assert.equal(analysisProgress({...analysis, coach_total: 0, coach_completed: 0, status: 'completed'}), '60 moves analyzed');
+});
+
+test('classification keeps completed reviews polling and makes failed backfills resumable', () => {
+  const analysis = {status: 'completed', completed: 60, total: 60, coach_total: 5, coach_completed: 5,
+    concept_total: 30, concept_completed: 12, concept_status: 'queued'};
+  assert.equal(analysisActive(analysis), true);
+  assert.equal(conceptsPending(analysis), true);
+  assert.equal(analysisProgress(analysis), 'Classification queued · 12/30 middlegame positions');
+  assert.equal(analysisProgress({...analysis, concept_status: 'running'}), 'Classifying 12/30 middlegame positions');
+  assert.equal(analysisProgress({...analysis, concept_status: 'failed'}), 'Classification paused · 12/30 middlegame positions');
+  assert.equal(analysisActive({...analysis, concept_status: 'failed'}), false);
+  assert.equal(analysisActive({...analysis, concept_status: 'completed', concept_completed: 30}), false);
+  assert.equal(conceptsPending({...analysis, concept_completed: 30}), false);
 });
 
 test('live automatic reviews merge without replacing a newer manual response', () => {

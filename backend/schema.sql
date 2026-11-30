@@ -145,6 +145,16 @@ CREATE TABLE IF NOT EXISTS game_moves (
         OR (top_5_uci IS NOT NULL AND num_nonnulls(top_5_cp,top_5_mate)=1))
 );
 CREATE INDEX IF NOT EXISTS game_moves_coaching ON game_moves(game_id, coach_error_category) WHERE coach_metadata IS NOT NULL;
+-- Additive: existing engine evidence and coach reviews remain intact.
+ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS position_concepts JSONB
+    CHECK (jsonb_typeof(position_concepts)='array');
+ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS concept_status TEXT NOT NULL DEFAULT 'not_run'
+    CHECK (concept_status IN ('not_run','running','completed','failed'));
+ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS concept_metadata JSONB;
+ALTER TABLE game_moves ADD COLUMN IF NOT EXISTS concept_error TEXT;
+CREATE INDEX IF NOT EXISTS game_moves_position_concepts ON game_moves USING GIN(position_concepts);
+CREATE INDEX IF NOT EXISTS game_moves_pending_concepts ON game_moves(game_id, decision_ply)
+    WHERE phase_before='middlegame' AND position_concepts IS NULL;
 CREATE TABLE IF NOT EXISTS review_attempts (
     review_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     move_id BIGINT NOT NULL REFERENCES game_moves(move_id) ON DELETE CASCADE,

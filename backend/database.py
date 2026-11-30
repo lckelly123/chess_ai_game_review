@@ -19,9 +19,16 @@ from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLIC
 from .game_analysis import analysis_result, analysis_summary, coaching_total, pgn_fingerprint, quality_counts
 from .game_statistics import STATISTICS_VERSION, build_statistics
 from .analytics import refresh_games, refresh_player, read_player
+from .concepts.classifier import ConceptOutput
 
 MULTI_GAME_COLUMNS = """id, username, status, input_snapshot -> 'summary' AS summary,
                        report, model, reasoning_effort, response_id, error, created_at, updated_at"""
+PENDING_CONCEPTS = """FROM game_moves m JOIN games g USING(game_id)
+    WHERE m.phase_before='middlegame' AND m.position_concepts IS NULL AND m.concept_status='not_run'
+      AND m.engine_status='completed' AND m.engine_pgn_hash=g.pgn_hash
+      AND (m.coach_metadata IS NOT NULL OR
+           EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.game_id=m.game_id AND j.status='completed'))
+      AND NOT EXISTS (SELECT 1 FROM game_moves failed WHERE failed.game_id=m.game_id AND failed.concept_status='failed')"""
 
 
 def value(item):
@@ -229,8 +236,9 @@ class Database:
         columns = [r["column_name"] for r in db.execute("""SELECT column_name FROM information_schema.columns
             WHERE table_schema=current_schema() AND table_name='game_moves' AND
             (column_name LIKE 'engine_%' OR column_name LIKE 'played_%' OR column_name LIKE 'top_%'
-             OR column_name LIKE 'coach_%' OR column_name IN ('sharpness_score','sharpness_classification','move_quality'))""")]
-        update(db, "game_moves", {name: "not_run" if name == "engine_status" else None for name in columns}, "game_id=ANY(%s)", [ids])
+             OR column_name LIKE 'coach_%' OR column_name LIKE 'concept_%'
+             OR column_name IN ('position_concepts','sharpness_score','sharpness_classification','move_quality'))""")]
+        update(db, "game_moves", {name: "not_run" if name in ("engine_status", "concept_status") else None for name in columns}, "game_id=ANY(%s)", [ids])
         feedback += db.execute("DELETE FROM coach_feedback WHERE game_id=ANY(%s)", (ids,)).rowcount
         reports = db.execute("DELETE FROM multi_game_analysis WHERE username IN (SELECT username FROM profile_games WHERE game_id=ANY(%s))", (ids,)).rowcount
         return engine, feedback, reports
@@ -266,6 +274,7 @@ class Database:
         job["completed"] = sum(r["n"] for r in counts if r["color"] == color)
         job["opponent_completed"] = sum(r["n"] for r in counts if r["color"] != color)
         job["counts"] = {r["move_quality"].lower(): r["n"] for r in counts if r["color"] == color and r["move_quality"]}
+        job.update(Database._concept_progress(db, game["game_id"], job["status"]))
         return job
 
     def _job(self, db, game, color):
@@ -278,6 +287,7 @@ class Database:
         job["opponent_moves"] = {str(row["decision_ply"]): engine_result(row) for row in rows if row["color"] != color}
         job["completed"] = len(job["moves"])
         job["counts"] = quality_counts(job["moves"])
+        job.update(self._concept_progress(db, game["game_id"], job["status"]))
         final = next((r["engine_final_position"] for r in rows if r["engine_final_position"]), None)
         job["statistics"] = None
         if final:
@@ -310,6 +320,7 @@ class Database:
         with self.connection() as db:
             db.execute("UPDATE analysis_jobs SET status='interrupted',error='Analysis paused when the app restarted. Resume to finish.',updated_at=clock_timestamp() WHERE status IN ('queued','running')")
             db.execute("UPDATE game_moves SET engine_status='failed',engine_error='Search interrupted by restart.' WHERE engine_status='running'")
+            db.execute("UPDATE game_moves SET concept_status='not_run',concept_error=NULL WHERE concept_status='running'")
             for row in db.execute("SELECT * FROM review_attempts WHERE status='in_progress' FOR UPDATE").fetchall():
                 entries = row["tried_moves"]
                 if any(e["grading_status"] == "pending" for e in entries):
@@ -353,6 +364,7 @@ class Database:
     def _save_engine(db, game, move, result, fingerprint):
         fields = engine_columns({**move, "pgn_hash": game["pgn_hash"]}, result, fingerprint)
         fields["engine_analyzed_at"] = datetime.now(timezone.utc)
+        fields.update(position_concepts=None, concept_metadata=None, concept_status="not_run", concept_error=None)
         update(db, "game_moves", fields, "move_id=%s", [move["move_id"]])
         persisted = db.execute("SELECT * FROM game_moves WHERE move_id=%s", (move["move_id"],)).fetchone()
         update(db, "game_moves", derived_columns(persisted), "move_id=%s", [move["move_id"]])
@@ -398,6 +410,65 @@ class Database:
     def set_game_analysis_status(self, game_id, color, fingerprint, status, error):
         with self.connection() as db:
             db.execute("UPDATE analysis_jobs SET status=%s,error=%s,updated_at=clock_timestamp() WHERE game_id=%s AND player_color=%s AND pgn_hash=%s", (status, error, game_id, color, fingerprint))
+
+    @staticmethod
+    def _concept_progress(db, game_id, review_status):
+        counts = db.execute("""SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE position_concepts IS NOT NULL) AS completed,
+            COUNT(*) FILTER (WHERE concept_status='running') AS running,
+            COUNT(*) FILTER (WHERE concept_status='failed') AS failed,
+            COUNT(*) FILTER (WHERE engine_status<>'completed') AS missing_engine,
+            MAX(concept_error) AS error
+            FROM game_moves WHERE game_id=%s AND phase_before='middlegame'""", (game_id,)).fetchone()
+        status = ("completed" if counts["completed"] == counts["total"] else
+                  "running" if counts["running"] else "failed" if counts["failed"] else
+                  "queued" if review_status == "completed" and not counts["missing_engine"] else "not_run")
+        return {"concept_total": counts["total"], "concept_completed": counts["completed"],
+                "concept_status": status, "concept_error": counts["error"]}
+
+    def retry_concept_classification(self, game_id):
+        with self.connection() as db:
+            db.execute("""UPDATE game_moves SET concept_status='not_run',concept_error=NULL
+                WHERE game_id=%s AND concept_status='failed' AND position_concepts IS NULL""", (game_id,))
+
+    def has_pending_concepts(self):
+        with self.connection() as db:
+            return db.execute(f"SELECT EXISTS (SELECT 1 {PENDING_CONCEPTS}) AS pending").fetchone()["pending"]
+
+    def claim_concept_position(self):
+        with self.connection() as db:
+            row = db.execute(f"""SELECT m.*, g.analysis_revision {PENDING_CONCEPTS}
+                ORDER BY g.imported_at, m.game_id, m.decision_ply LIMIT 1 FOR UPDATE OF m SKIP LOCKED""").fetchone()
+            if row is None:
+                return None
+            position = engine_result(row)["position_evidence"]
+            db.execute("UPDATE game_moves SET concept_status='running',concept_error=NULL WHERE move_id=%s", (row["move_id"],))
+            return {**row, "position_evidence": position}
+
+    def _write_concept_result(self, move, fields):
+        with self.connection() as db:
+            game = db.execute("SELECT analysis_revision,pgn_hash FROM games WHERE game_id=%s FOR UPDATE", (move["game_id"],)).fetchone()
+            if (not game or game["analysis_revision"] != move["analysis_revision"]
+                    or game["pgn_hash"] != move["engine_pgn_hash"]):
+                return False
+            return update(db, "game_moves", fields,
+                "move_id=%s AND fen_before=%s AND concept_status='running' AND position_concepts IS NULL "
+                "AND engine_status='completed' AND engine_analyzed_at IS NOT DISTINCT FROM %s",
+                [move["move_id"], move["fen_before"], move["engine_analyzed_at"]]).rowcount > 0
+
+    def save_concept_classification(self, move, result):
+        output = ConceptOutput.model_validate({"concepts": result["concepts"]})
+        metadata = {**result["metadata"], "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "engine_analyzed_at": move["engine_analyzed_at"].isoformat() if move["engine_analyzed_at"] else None}
+        return self._write_concept_result(move, {"position_concepts": output.concepts, "concept_metadata": metadata,
+                                               "concept_status": "completed", "concept_error": None})
+
+    def fail_concept_classification(self, move, message):
+        return self._write_concept_result(move, {"concept_status": "failed", "concept_error": message})
+
+    def release_concept_position(self, move):
+        return self._write_concept_result(move, {"concept_status": "not_run", "concept_error": None})
+
     def multi_game_analyses(self, username: str) -> list[dict]:
         with self.connection() as db:
             return db.execute(f"SELECT {MULTI_GAME_COLUMNS} FROM multi_game_analysis WHERE username=%s AND workflow_version=1 ORDER BY created_at DESC, id DESC",
@@ -518,6 +589,7 @@ class Database:
         return {"fen": row["fen_before"], "played_move": row["uci"], "text": metadata["text"], "model": metadata["model"],
                 "response_id": metadata["response_id"], "created_at": datetime.fromisoformat(metadata["generated_at"]),
                 "stockfish": result.get("stockfish"), "position_evidence": result.get("position_evidence"), "teaching": teaching,
+                "position_concepts": row.get("position_concepts"),
                 **{key: metadata.get(key) for key in ("classification_version", "sharpness_version", "coach_contract_version", "previous_move")}}
 
     def coach_feedback_for_positions(self, fens):

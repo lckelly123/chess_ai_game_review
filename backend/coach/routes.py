@@ -55,6 +55,7 @@ class AnalyzePositionResponse(BaseModel):
     sharpness_version: int | None = None
     coach_contract_version: int | None = None
     previous_move: dict | None = None
+    position_concepts: list[str] | None = None
 
     @computed_field
     @property
@@ -212,6 +213,8 @@ def create_coach_router(coach_factory=open_coach, *, request_lock=None) -> APIRo
                         raise HTTPException(409, "Analysis was cleared while this review was running. Run it again for fresh results.")
                 except psycopg.Error as exc:
                     raise HTTPException(503, "The coach replied, but its feedback could not be saved. Any previously saved answer is unchanged.") from exc
+                if request.game_id and (concepts := getattr(http_request.app.state, "concepts", None)) is not None:
+                    concepts.notify()
                 return AnalyzePositionResponse(**saved)
             except CoachConfigurationError as exc:
                 raise HTTPException(503, "Coach configuration is missing or invalid. Check OPENAI_API_KEY and coach settings in .env, then restart the app.") from exc

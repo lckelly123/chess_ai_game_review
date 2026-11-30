@@ -1,0 +1,320 @@
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import chess
+import httpx2
+from fastapi.testclient import TestClient
+from langsmith import Client, tracing_context
+from openai import AsyncOpenAI
+import pytest
+
+from backend.chess_games import normalize_game, replay
+from backend.coach.move_review import MoveReview
+from backend.coach.responses import CoachResponseError
+from backend.concepts.classifier import ResponsesClassifier, build_request
+from backend.concepts.service import ConceptClassificationService
+from backend.database import Database
+from backend.game_analysis import GameAnalysisService, pgn_fingerprint
+from backend.game_statistics import position_evaluation
+from backend.main import create_app
+from backend.tests.position_fixtures import position_evidence
+from backend.tests.test_app import raw_game
+from backend.tests.test_coach import completed_response
+from backend.tests.test_game_analysis import evidence, fake_coach
+
+PGN = ('[White "alice"]\n[Black "bob"]\n[Result "1-0"]\n\n'
+       '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O '
+       '9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8 13. Nf1 Bf8 14. Ng3 g6 15. a4 Bg7 '
+       '16. Bd3 c6 17. Bd2 Qc7 18. Qc2 d5 19. exd5 cxd5 1-0')
+
+
+def response(text='{"concepts":["pawn_break","bishop_play"]}', **overrides):
+    data = completed_response(**overrides)
+    data["output"][1]["content"][0]["text"] = text
+    return data
+
+
+def test_request_uses_astra_low_and_position_evidence_only():
+    board = chess.Board()
+    board.push_uci("e2e4")
+    stockfish = {**position_evidence(board.fen()), "played_move": "must-not-be-sent", "coach_text": "must-not-be-sent"}
+    request = build_request(board.fen(), stockfish)
+    assert request["model"] == "gpt-6-astra" and request["reasoning"] == {"effort": "low"}
+    assert request["store"] is False
+    assert request["text"]["format"]["strict"] is True
+    assert request["text"]["format"]["schema"]["additionalProperties"] is False
+    assert "must-not-be-sent" not in json.dumps(request)
+    payload = json.loads(request["input"][1]["content"].split("\n\n", 1)[1])
+    assert payload["side_to_move"] == "Black" and payload["fen"] == board.fen()
+    assert payload["candidates"][0]["score"] == stockfish["top_moves"][0]["score"]
+    assert payload["candidates"][0]["pv_uci"] == stockfish["top_moves"][0]["pv_uci"]
+    with pytest.raises(ValueError):
+        build_request(board.fen(), position_evidence(chess.STARTING_FEN))
+
+
+@pytest.mark.parametrize("text,status,valid", [
+    ('{"concepts":[]}', "completed", True),
+    ('{"concepts":["pawn_break","bishop_play"]}', "completed", True),
+    ('{"concepts":["pawn_break","pawn_break"]}', "completed", False),
+    ('{"concepts":["invented"]}', "completed", False),
+    ('{"concepts":[],"confidence":1}', "completed", False),
+    ('{"concepts":null}', "completed", False),
+    ('{"concepts":[]}', "incomplete", False),
+    ('', "completed", False),
+])
+def test_strict_response_validation(text, status, valid):
+    async def run():
+        async with AsyncOpenAI(api_key="test-key", max_retries=0,
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(
+                lambda _: httpx2.Response(200, json=response(text, status=status))))) as client:
+            classifier = ResponsesClassifier(client)
+            kwargs = dict(game_id="game", move_id=42, decision_ply=10)
+            if valid:
+                result = await classifier.classify(chess.STARTING_FEN, position_evidence(chess.STARTING_FEN), **kwargs)
+                assert result["concepts"] == json.loads(text)["concepts"]
+                assert result["metadata"]["version"] == 1
+                assert result["metadata"]["output_raw"] == text
+            else:
+                with pytest.raises(CoachResponseError):
+                    await classifier.classify(chess.STARTING_FEN, position_evidence(chess.STARTING_FEN), **kwargs)
+    asyncio.run(run())
+
+
+def test_classifier_traces_in_the_existing_project_with_move_metadata():
+    recorder = Mock(spec=Client)
+    async def run():
+        async with AsyncOpenAI(api_key="test-key", max_retries=0,
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(
+                lambda _: httpx2.Response(200, json=response())))) as client:
+            classifier = ResponsesClassifier(client)
+            wrapped = client.responses.create
+            ResponsesClassifier(client)
+            assert client.responses.create is wrapped
+            with tracing_context(enabled=True, client=recorder, project_name="existing-coach-project"):
+                await classifier.classify(chess.STARTING_FEN, position_evidence(chess.STARTING_FEN),
+                    game_id="game", move_id=42, decision_ply=10,
+                    langsmith_extra={"metadata": {"game_id": "game", "move_id": 42, "decision_ply": 10}})
+    asyncio.run(run())
+    starts = [call.kwargs for call in recorder.create_run.call_args_list]
+    root = next(run for run in starts if run["name"] == "classify_position_concepts")
+    llm = next(run for run in starts if run["run_type"] == "llm")
+    assert root["session_name"] == llm["session_name"] == "existing-coach-project"
+    assert root["extra"]["metadata"]["move_id"] == 42
+    assert llm["parent_run_id"] == root["id"]
+    assert llm["inputs"]["reasoning"] == {"effort": "low"}
+
+
+def reviewed_database(url):
+    db = Database(url)
+    game = normalize_game(raw_game(pgn=PGN), "alice")
+    db.save_import("alice", [game], 100)
+    def final(pgn):
+        detail = replay(pgn)
+        fen = detail["positions"][-1]["fen"]
+        return position_evaluation(position_evidence(fen), len(detail["moves"]), fen)
+    async def run():
+        service = GameAnalysisService(db, set(), evidence, coach_factory=fake_coach, final_analyzer=final)
+        await service.start(game["id"], "alice")
+        await asyncio.gather(*list(service.tasks))
+    asyncio.run(run())
+    assert db.game_analysis(game["id"], "white", pgn_fingerprint(game["pgn"]))["status"] == "completed"
+    return db, game
+
+
+def rows(db):
+    with db.connection() as conn:
+        return conn.execute("SELECT * FROM game_moves ORDER BY decision_ply").fetchall()
+
+
+class FakeClassifier:
+    def __init__(self, calls, fail_on=None):
+        self.calls = calls
+        self.fail_on = fail_on
+
+    async def classify(self, fen, engine, **context):
+        self.calls.append(context["decision_ply"])
+        assert engine["fen"] == fen
+        assert engine["perspective"] == ("White" if chess.Board(fen).turn else "Black")
+        if len(self.calls) == self.fail_on:
+            raise RuntimeError("model failure")
+        return {"concepts": [] if len(self.calls) == 1 else ["pawn_break", "bishop_play"],
+                "metadata": {"version": 1, "model": "gpt-6-astra", "reasoning_effort": "low", "response_id": "fake"}}
+
+
+def classifier_factory(calls, fail_on=None):
+    @asynccontextmanager
+    async def factory():
+        yield FakeClassifier(calls, fail_on)
+    return factory
+
+
+def test_startup_backfills_completed_reviews_for_both_sides_without_rerunning_coach(test_db_url):
+    db, game = reviewed_database(test_db_url)
+    before = rows(db)
+    middles = [row for row in before if row["phase_before"] == "middlegame"]
+    assert middles and {row["color"] for row in middles} == {"white", "black"}
+    calls = []
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Backfill must reuse the completed engine/coach run")
+    with TestClient(create_app(test_db_url, coach_factory=forbidden, game_engine=forbidden,
+                               classifier_factory=classifier_factory(calls))) as client:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            saved = client.get(f'/api/games/{game["id"]}/analysis?username=alice').json()
+            if saved["concept_status"] == "completed":
+                break
+            time.sleep(0.02)
+        assert saved["concept_completed"] == saved["concept_total"] == len(middles)
+        # Re-requesting a completed review must not generate additional calls.
+        assert client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"}).status_code == 202
+        assert calls == [row["decision_ply"] for row in middles]
+    after = rows(db)
+    for original, updated in zip(before, after):
+        assert original["coach_metadata"] == updated["coach_metadata"]
+        assert original["engine_analyzed_at"] == updated["engine_analyzed_at"]
+        assert (updated["position_concepts"] is not None) == (updated["phase_before"] == "middlegame")
+    assert next(row for row in after if row["phase_before"] == "middlegame")["position_concepts"] == []
+    with db.connection() as conn:
+        matches = conn.execute("SELECT move_id FROM game_moves WHERE position_concepts @> '[\"pawn_break\"]'::jsonb").fetchall()
+        assert len(matches) == len(middles) - 1
+        assert "gin" in conn.execute("SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname='game_moves_position_concepts'").fetchone()["indexdef"]
+    Database(test_db_url)  # Additive schema migration is idempotent and preserves results.
+    assert rows(db) == after
+
+
+def test_failed_classification_resumes_only_missing_positions_and_reset_rejects_late_results(test_db_url):
+    db, game = reviewed_database(test_db_url)
+    calls = []
+    async def run():
+        reviews = SimpleNamespace(active={}, coach_lock=asyncio.Lock(), start_lock=asyncio.Lock())
+        service = ConceptClassificationService(db, set(), reviews, classifier_factory=classifier_factory(calls, fail_on=2))
+        await service._drain()
+        assert len(calls) == 2
+        saved = db.game_analysis(game["id"], "white", pgn_fingerprint(game["pgn"]))
+        assert saved["concept_status"] == "failed" and saved["concept_completed"] == 1
+        await service._drain()
+        assert len(calls) == 2
+        await service.retry(game["id"])
+        await service._drain()
+        assert calls.count(calls[0]) == 1 and calls.count(calls[1]) == 2
+        assert db.game_analysis(game["id"], "white", pgn_fingerprint(game["pgn"]))["concept_status"] == "completed"
+    asyncio.run(run())
+    with db.connection() as conn:
+        conn.execute("UPDATE game_moves SET position_concepts=NULL,concept_status='not_run' WHERE phase_before='middlegame'")
+    claimed = db.claim_concept_position()
+    db.reset_analysis(game["id"])
+    assert db.save_concept_classification(claimed, {"concepts": ["pawn_break"], "metadata": {}}) is False
+    assert all(row["position_concepts"] is None and row["concept_status"] == "not_run" for row in rows(db))
+
+
+def test_individually_coached_positions_are_eligible_without_a_game_job(test_db_url):
+    db, game = reviewed_database(test_db_url)
+    with db.connection() as conn:
+        conn.execute("DELETE FROM analysis_jobs")
+    expected = [row["decision_ply"] for row in rows(db)
+                if row["phase_before"] == "middlegame" and row["coach_metadata"] is not None]
+    assert expected
+    calls = []
+    async def run():
+        reviews = SimpleNamespace(active={}, coach_lock=asyncio.Lock(), start_lock=asyncio.Lock())
+        service = ConceptClassificationService(db, set(), reviews, classifier_factory=classifier_factory(calls))
+        await service._drain()
+    asyncio.run(run())
+    assert calls == expected
+    # The review UI also restores concepts when there is no analysis_jobs row.
+    with TestClient(create_app(test_db_url, classifier_factory=classifier_factory(calls))) as client:
+        detail = client.get(f'/api/games/{game["id"]}').json()
+        assert detail["engine_analyses"] == {}
+        for ply in expected:
+            assert detail["coach_responses"][str(ply)]["position_concepts"] is not None
+
+
+def test_endgames_are_excluded_and_replaced_engine_evidence_rejects_late_classification(test_db_url):
+    db, game = reviewed_database(test_db_url)
+    with db.connection() as conn:
+        # Exercise stored-phase eligibility independently of the phase detector.
+        conn.execute("UPDATE game_moves SET phase_before='endgame' WHERE decision_ply=(SELECT MAX(decision_ply) FROM game_moves)")
+    claimed = db.claim_concept_position()
+    assert claimed is not None and claimed["phase_before"] == "middlegame"
+    review = MoveReview.from_game(game["pgn"], claimed["decision_ply"])
+    db.save_game_analysis_move(game["id"], "white", pgn_fingerprint(game["pgn"]), claimed["decision_ply"],
+        {"fen": review.position.fen, "played_move": review.played_move_uci, "stockfish": evidence(review)})
+    assert not db.save_concept_classification(claimed, {"concepts": ["pawn_break"], "metadata": {}})
+    calls = []
+    async def run():
+        reviews = SimpleNamespace(active={}, coach_lock=asyncio.Lock(), start_lock=asyncio.Lock())
+        await ConceptClassificationService(db, set(), reviews, classifier_factory=classifier_factory(calls))._drain()
+    asyncio.run(run())
+    assert all((row["position_concepts"] is not None) == (row["phase_before"] == "middlegame") for row in rows(db))
+
+
+def test_classifier_waits_for_entire_queue_and_yields_to_new_review_work():
+    async def run():
+        events = []
+        first_done, second_done, new_done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def review(done, name):
+            await done.wait()
+            events.append(name)
+        reviews = SimpleNamespace(active={}, coach_lock=asyncio.Lock(), start_lock=asyncio.Lock())
+        reviews.active = {1: asyncio.create_task(review(first_done, "coach-one")),
+                          2: asyncio.create_task(review(second_done, "coach-two"))}
+        pending = [{"fen_before": chess.STARTING_FEN, "position_evidence": position_evidence(chess.STARTING_FEN),
+                    "game_id": "game", "move_id": i, "decision_ply": i} for i in range(2)]
+        db = SimpleNamespace(claim_concept_position=lambda: pending.pop(0) if pending else None,
+                             has_pending_concepts=lambda: bool(pending),
+                             save_concept_classification=lambda *_: True)
+        first_classified = asyncio.Event()
+        class Classifier:
+            async def classify(self, *args, **kwargs):
+                events.append(f'classify-{kwargs["decision_ply"]}')
+                if kwargs["decision_ply"] == 0:
+                    reviews.active[3] = asyncio.create_task(review(new_done, "new-coach"))
+                    first_classified.set()
+                return {"concepts": [], "metadata": {}}
+        @asynccontextmanager
+        async def factory():
+            yield Classifier()
+        service = ConceptClassificationService(db, set(), reviews, classifier_factory=factory)
+        task = asyncio.create_task(service._drain())
+        first_done.set()
+        await reviews.active[1]
+        assert events == ["coach-one"]
+        second_done.set()
+        await asyncio.wait_for(first_classified.wait(), 2)
+        assert events == ["coach-one", "coach-two", "classify-0"]
+        new_done.set()
+        await asyncio.wait_for(task, 2)
+        assert events == ["coach-one", "coach-two", "classify-0", "new-coach", "classify-1"]
+    asyncio.run(run())
+
+
+def test_shutdown_releases_an_inflight_position_and_the_coach_lock():
+    async def run():
+        started = asyncio.Event()
+        move = {"fen_before": chess.STARTING_FEN, "position_evidence": position_evidence(chess.STARTING_FEN),
+                "game_id": "game", "move_id": 1, "decision_ply": 0}
+        released = []
+        db = SimpleNamespace(has_pending_concepts=lambda: True, claim_concept_position=lambda: move,
+                             release_concept_position=lambda row: released.append(row))
+        reviews = SimpleNamespace(active={}, coach_lock=asyncio.Lock(), start_lock=asyncio.Lock())
+        class Classifier:
+            async def classify(self, *args, **kwargs):
+                started.set()
+                await asyncio.Event().wait()
+        @asynccontextmanager
+        async def factory():
+            yield Classifier()
+        service = ConceptClassificationService(db, set(), reviews, classifier_factory=factory)
+        task = asyncio.create_task(service._drain())
+        await asyncio.wait_for(started.wait(), 2)
+        assert reviews.coach_lock.locked()
+        assert not reviews.start_lock.locked()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert released == [move] and not reviews.coach_lock.locked()
+    asyncio.run(run())

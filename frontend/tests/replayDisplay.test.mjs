@@ -85,3 +85,43 @@ test('empty games and missing saved analysis keep an honest board without a next
   assert.match(render(1, missing), /Black queen b4/);
   assert.doesNotMatch(render(1, missing), /Review of Qb4|Find a better move|candidate-arrow/);
 });
+
+function withConcepts(concepts, status = 'completed') {
+  return {...replayGame, positions: replayGame.positions.map((position, index) => ({...position,
+    phase: index < 2 ? 'middlegame' : 'endgame'})),
+    engine_analyses: {black: {...replayGame.engine_analyses.black, concept_status: status,
+      moves: {...replayGame.engine_analyses.black.moves, 0: {...replayGame.engine_analyses.black.moves[0], position_concepts: concepts}},
+      opponent_moves: {1: {...replayGame.engine_analyses.black.opponent_moves[1], position_concepts: ['king_defense']}}}}};
+}
+
+test('position concepts follow the selected pre-move position, including opponent turns', () => {
+  const game = withConcepts(['pawn_break', 'pawn_piece_relationship', 'bishop_play']);
+  const html = render(1, game, game.black, true);
+  assert.match(html, /Position concepts/);
+  assert.match(html, /Before 12… Qb4\+/);
+  assert.match(html, /<li>Pawn break<\/li><li>Pawn–piece relationship<\/li><li>Bishop play<\/li>/);
+  assert.ok(html.indexOf('class="position-concepts"') > html.indexOf('class="coach-result"'));
+  const opponent = render(2, game, game.black, true);
+  assert.match(opponent, /Before 13\. Kf1/);
+  assert.match(opponent, /<li>King defense<\/li>/);
+  assert.doesNotMatch(opponent, /<li>Pawn break/);
+  assert.match(render(3, game, game.black, true), /Concepts are classified for middlegame positions/);
+  assert.match(render(0, game), /Select a move to view its concepts/);
+});
+
+test('practice conceals concepts, and pending, empty and failed classifications stay distinct', () => {
+  const hidden = render(1, withConcepts(['pawn_break']));
+  assert.match(hidden, /Finish this practice to reveal the concepts/);
+  assert.doesNotMatch(hidden, /<li>Pawn break/);
+  assert.match(render(1, withConcepts([]), replayGame.black, true), /No priority concepts identified/);
+  assert.match(render(1, withConcepts(null, 'running'), replayGame.black, true), /Waiting for classification/);
+  assert.match(render(1, withConcepts(null, 'not_run'), replayGame.black, true), /Not classified yet/);
+  assert.match(render(1, withConcepts(null, 'failed'), replayGame.black, true), /Classification paused/);
+});
+
+test('saved individual coach reviews also carry position concepts without a whole-game job', () => {
+  const game = {...withConcepts(null), engine_analyses: {}, coach_responses: {
+    0: {...replayGame.coach_responses[0], position_concepts: ['queen_play']},
+  }};
+  assert.match(render(1, game, game.black, true), /<li>Queen play<\/li>/);
+});

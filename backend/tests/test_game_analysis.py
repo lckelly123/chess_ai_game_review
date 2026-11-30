@@ -79,6 +79,15 @@ class MemoryDatabase:
     def health(self):
         pass
 
+    def claim_concept_position(self):
+        return None  # These short opening fixtures have no middlegame positions.
+
+    def has_pending_concepts(self):
+        return False
+
+    def retry_concept_classification(self, game_id):
+        pass
+
     def mark_engine_move(self, *args):
         return True
 
