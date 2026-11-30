@@ -2,6 +2,22 @@
 
 The complete field types, nullability, constraints and indexes are in `backend/schema.sql`.
 
+## Opening names
+
+`games.opening_name` contains the full Lichess opening name for the game, shared
+by both players. Imports and reimports classify the saved PGN locally using the
+bundled, revision-pinned CC0 opening tables and Scalachess's position-matching
+rules: the latest named position within 40 half-moves, stopping before positions
+with fewer than 20 pieces. Position keys include turn, castling rights and legal
+en passant, but omit move counters so transpositions match. Unmatched games and
+custom starting positions remain null; PGN opening headers are not a fallback.
+
+The `lichess_opening_names_v1` startup migration backfills all existing games
+once under the schema transaction and advisory lock. It changes only
+`opening_name`; original PGN/metadata, source ECO codes, moves, analysis and
+practice history are preserved. The existing game API exposes the name as
+`opening` (an empty string for null). No engine, model or network calls are needed.
+
 ## Dashboard summaries
 
 The Analytics tab reads seven persisted tables. Every table has one row per

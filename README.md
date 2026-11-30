@@ -32,6 +32,8 @@ The first startup of this version replaces the retired JSON-based database table
 
 `games` stores source facts and both players' accuracy. `game_moves` stores every half-move, its White-relative engine evidence, derived metrics, and one current coaching response. `review_attempts` stores ordered submissions for each independent practice session. Sync, HTTP caching, background jobs, standalone FEN coaching and multi-game reports use supporting tables. See [the storage contract](docs/storage.md) and [the complete schema](backend/schema.sql).
 
+Opening names are classified locally from the bundled Lichess dataset on import. The existing `games.opening_name` column stores the latest named position within the first 40 half-moves, including transpositions. A one-time startup migration fills existing games from their saved PGNs without rerunning analysis. Unmatched games and custom starting positions remain unclassified. See [opening sources and licenses](backend/openings/lichess/README.md).
+
 Game-linked coaching preserves the exact original JSON response plus queryable explanation, error and decision-context fields. `other` remains the raw category and is displayed as Positional. Decision context is Attack, Defend, Improve, Convert, or null. A successful rerun replaces the current move's response; a failed response never erases it. Standalone FEN and final-board commentary uses `coach_feedback` because it has no recorded move owner. Reading saved feedback makes no OpenAI call.
 
 For a SQL session inside Docker:

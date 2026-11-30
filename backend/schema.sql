@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS games (
     initial_seconds DOUBLE PRECISION CHECK (initial_seconds>=0),
     increment_seconds DOUBLE PRECISION CHECK (increment_seconds>=0),
     time_control_status TEXT NOT NULL CHECK (time_control_status IN ('parsed','unsupported','missing')),
-    opening_name TEXT,
+    opening_name TEXT, -- Derived locally from the pinned Lichess opening dataset.
     opening_family TEXT,
     eco_code TEXT,
     initial_fen TEXT NOT NULL,

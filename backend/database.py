@@ -12,7 +12,8 @@ from psycopg.types.json import Jsonb
 
 from .analysis_storage import engine_columns, engine_result, derived_columns, orient_evidence
 from .ingestion import import_records, game_api
-from .chess_games import replay
+from .chess_games import parse_game, replay
+from .opening_classification import OPENING_MIGRATION, classify_opening
 from .coach.context import COACH_CONTRACT_VERSION, context_key
 from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLICY
 from .game_analysis import analysis_result, analysis_summary, coaching_total, pgn_fingerprint, quality_counts
@@ -49,12 +50,32 @@ class Database:
         with self.connection() as db:
             db.execute("SELECT pg_advisory_xact_lock(7420918001)")
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            self._upgrade_opening_names(db)
             self._upgrade_move_quality(db)
             migration = "dashboard_analytics_v1"
             if not db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (migration,)).fetchone():
                 for profile in db.execute("SELECT username FROM profiles ORDER BY username").fetchall():
                     refresh_player(db, profile["username"])
                 db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (migration,))
+
+    @staticmethod
+    def _upgrade_opening_names(db):
+        """Backfill saved PGNs once, preserving all game and analysis history."""
+        if db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (OPENING_MIGRATION,)).fetchone():
+            return
+        with db.cursor(name="opening_backfill") as games:
+            games.execute("SELECT game_id, raw_pgn FROM games ORDER BY game_id")
+            for game in games:
+                try:
+                    parsed = parse_game(game["raw_pgn"])
+                except ValueError:
+                    opening = None
+                else:
+                    opening = classify_opening(parsed)
+                db.execute("""UPDATE games SET opening_name=%s
+                    WHERE game_id=%s AND opening_name IS DISTINCT FROM %s""",
+                    (opening, game["game_id"], opening))
+        db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (OPENING_MIGRATION,))
 
     @staticmethod
     def _upgrade_move_quality(db):
