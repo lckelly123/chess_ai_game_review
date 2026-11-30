@@ -75,6 +75,7 @@ export default function GameOverview({ game, reviews, statistics, ply, positionP
   return <aside className="game-overview" aria-label="Game overview">
     <EvaluationGraph timeline={timeline} game={game} reviews={reviews} ply={ply} onSelect={onSelect}/>
     <section className="overview-summary" aria-label="Overall game summary">
+      <dl className="overview-opening"><dt>Opening</dt><dd>{game.opening?.trim() || 'Unclassified'}</dd></dl>
       <div className="overview-players">{(['white', 'black'] as const).map(color => <div className="overview-player" key={color}>
         <span className="overview-color"><span className={`color-token ${color}`}/>{color === 'white' ? 'White' : 'Black'}</span>
         <strong title={game[color]}>{game[color]}</strong>

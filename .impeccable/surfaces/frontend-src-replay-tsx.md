@@ -21,6 +21,8 @@ This is a user-approved extension of the existing dark study workspace. Preserve
 
 ## Data and behavior
 
+The game summary shows one shared Opening field above the player names and accuracy, using trimmed `game.opening` or `Unclassified` when absent or blank. Long opening names wrap, including unbroken text. The field inherits DM Sans, the pure-black surface and existing colors, with a muted 10px label and 12px value at weight 550. Compact summaries scroll vertically when needed within the board-aligned panel; mobile retains natural height. No new design tokens are introduced.
+
 The replay summary lists Best, Excellent, Good, Inaccuracy, Mistake, and Blunder in that order beneath accuracy, with White counts on the left and Black counts on the right. Seven table rows share the available summary height. Best uses the pale-lime `--quality-best` token, Excellent the mint `--quality-excellent` token, and Good the existing `--positive` sage. The same roles carry into library counts and move-quality labels. This narrow extension retains the existing summary composition, typography, pure-black surfaces, container-query compaction, and natural mobile height. Best, Excellent, and Good do not receive graph or timeline error markers.
 
 Best requires an exact raw centipawn or mate-score tie. Other centipawn losses below 2.5 percentage points are Excellent; losses from 2.5 to below 5 percentage points are Good. Existing mate-distance behavior remains unchanged for non-ties. Missing or uncertain evidence remains explicitly ungraded.
@@ -38,6 +40,8 @@ Green Previous review and Next review controls target only the selected player's
 Move explanations embed short SAN PV excerpts in double brackets. Each complete excerpt is one inline link, matched against saved legal PV positions. Clicking autoplays the excerpt at one ply per second and holds its final position. A compact status below the board distinguishes variation playback and exposes Back to game and Replay throughout. Canonical game navigation stays unchanged during the demonstration; navigating or selecting another move cancels it. Full engine-continuation lists and the comparison button are removed. Explicit alternative selections animate the current move back to the decision position, then play the chosen move and hold its resulting position. Candidate arrows and square highlights are removed; error squares retain borderless translucent red fill. Selecting the recorded move or toggling the alternative restores the game. Navigation cancels pending animation steps, and reduced motion preserves the sequence without piece movement. Unresolved excerpts stay readable as plain text.
 
 ## Quality bar and evidence
+
+Opening field update: finish reviewer disposition `ship`, with no material findings. Production build and 108 frontend tests passed; detector result: `[]`.
 
 Move-grade summary extension: independent visual review returned ship at 1440px, 1024px, 390px, and 320px widths, with no overflow or overlap. Evidence: `.impeccable/review/desktop.jpg`, `compact.jpg`, `mobile.jpg`, `mobile-small.jpg`, and `quality-summary.jpg`. The review confirms the six labeled grade rows, the distinct positive colors, and the retained composition. This is an extension of the existing visual world; no new comp or artwork was introduced.
 
