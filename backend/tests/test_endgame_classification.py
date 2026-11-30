@@ -1,11 +1,13 @@
 import chess
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
-from backend.chess_games import normalize_game
+from backend.chess_games import normalize_game, replay
 from backend.database import Database
 from backend.endgame_classification import ENDGAME_MIGRATION, classify_endgame
 from backend.ingestion import import_records
+from backend.main import create_app
 from backend.tests.test_analytics_storage import save_engine
 from backend.tests.test_app import raw_game
 
@@ -161,3 +163,25 @@ def test_database_rejects_unknown_types_and_types_outside_endgame(test_db_url):
     for ply, invalid_type in [(0, "rook"), (1, "unknown")]:
         with pytest.raises(psycopg.errors.CheckViolation), db.connection() as conn:
             conn.execute("UPDATE game_moves SET endgame_type=%s WHERE decision_ply=%s", (invalid_type, ply))
+
+
+@pytest.mark.parametrize("pgn", [ROOK_EXCHANGE, PROMOTION, PHASE_TRANSITION])
+def test_game_detail_exposes_saved_types_before_any_analysis(test_db_url, pgn):
+    db = Database(test_db_url)
+    record = normalize_game(raw_game(pgn=pgn), "alice")
+    db.save_import("alice", [record], 100)
+    before = stored_moves(db)
+    assert all(row["engine_status"] == "not_run" and row["coach_metadata"] is None for row in before)
+    with TestClient(create_app(test_db_url)) as client:
+        response = client.get(f'/api/games/{record["id"]}')
+        assert response.status_code == 200
+        positions = response.json()["positions"]
+        assert positions == replay(pgn)["positions"]
+        assert [position["endgame_type"] for position in positions[:-1]] == [row["endgame_type"] for row in before]
+        # The API must read persisted classifications, not silently recompute them.
+        target = next(row for row in before if row["phase_before"] == "endgame")
+        with db.connection() as conn:
+            conn.execute("UPDATE game_moves SET endgame_type='knight' WHERE move_id=%s", (target["move_id"],))
+        assert client.get(f'/api/games/{record["id"]}').json()["positions"][target["decision_ply"]]["endgame_type"] == "knight"
+    after = stored_moves(db)
+    assert all(row["engine_status"] == "not_run" and row["coach_metadata"] is None for row in after)

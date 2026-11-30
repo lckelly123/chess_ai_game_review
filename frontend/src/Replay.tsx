@@ -306,7 +306,7 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
           </nav>}
         </div>
         <PositionConcepts concepts={engineReview?.position_concepts} move={playedMove} phase={position.phase}
-          concealed={practice.inPractice} status={analysis?.concept_status}/>
+          endgameType={position.endgame_type} concealed={practice.inPractice} status={analysis?.concept_status}/>
         </div>
       </aside>
     </div>

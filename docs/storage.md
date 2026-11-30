@@ -41,6 +41,12 @@ move IDs, source data, engine evidence, coaching, concepts, and practice history
 are preserved. Reimports recalculate it, while analysis resets retain it.
 Import and backfill require no engine, model, or network calls.
 
+Game-detail replay positions expose the saved `endgame_type` independently of
+engine and coach results. The final board's type is derived locally because no
+recorded decision row owns it. The position panel shows the selected move's
+pre-move type under Endgame type, with the existing Before move caption and
+practice concealment. Middlegames continue to show saved LLM position concepts.
+
 ## Dashboard summaries
 
 The Analytics tab reads seven persisted tables. Every table has one row per

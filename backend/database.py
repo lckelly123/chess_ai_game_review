@@ -213,16 +213,21 @@ class Database:
             if not game:
                 return None
             rows = db.execute("SELECT * FROM game_moves WHERE game_id=%s ORDER BY decision_ply", (game_id,)).fetchall()
-        def position(fen, last, phase):
+        def position(fen, last, phase, endgame_type):
             board = chess.Board(fen)
-            return {"fen": fen, "last_move": last, "phase": phase,
+            return {"fen": fen, "last_move": last, "phase": phase, "endgame_type": endgame_type,
                     "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None}
-        positions = [position(game["initial_fen"], None, rows[0]["phase_before"] if rows else next_phase(chess.Board(game["initial_fen"])))]
+        positions = []
         moves = []
+        last_move = None
         for row in rows:
+            positions.append(position(row["fen_before"], last_move, row["phase_before"], row["endgame_type"]))
             moves.append({"ply": row["decision_ply"]+1, "san": row["san"], "uci": row["uci"], "color": row["color"],
                           "number": row["move_number"], "clock_seconds": row["clock_after_seconds"], "elapsed_seconds": row["time_spent_seconds"]})
-            positions.append(position(row["fen_after"], [row["uci"][:2], row["uci"][2:4]], next_phase(chess.Board(row["fen_after"]), row["phase_before"])))
+            last_move = [row["uci"][:2], row["uci"][2:4]]
+        final_board = chess.Board(rows[-1]["fen_after"] if rows else game["initial_fen"])
+        final_phase = next_phase(final_board, rows[-1]["phase_before"] if rows else "opening")
+        positions.append(position(final_board.fen(), last_move, final_phase, classify_endgame(final_board, final_phase)))
         return {"moves": moves, "positions": positions}
 
     def lesson_games(self, username):

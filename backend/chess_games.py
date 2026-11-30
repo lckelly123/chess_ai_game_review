@@ -8,6 +8,7 @@ import chess
 import chess.pgn
 
 from .game_phase import next_phase
+from .endgame_classification import classify_endgame
 
 # python-chess logs parsing errors itself; the importer reports skipped games.
 logging.getLogger("chess.pgn").setLevel(logging.CRITICAL)
@@ -58,7 +59,8 @@ def replay(pgn: str) -> dict:
     game = parse_game(pgn)
     board = game.board()
     phase = next_phase(board)
-    positions = [{"fen": board.fen(), "last_move": None, "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None, "phase": phase}]
+    positions = [{"fen": board.fen(), "last_move": None, "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None,
+                  "phase": phase, "endgame_type": classify_endgame(board, phase)}]
     moves = []
     control = re.fullmatch(r"(\d+)(?:\+(\d+))?", game.headers.get("TimeControl", ""))
     base = float(control[1]) if control and board.ply() == 0 else None
@@ -74,5 +76,7 @@ def replay(pgn: str) -> dict:
                       "clock_seconds": clock, "elapsed_seconds": elapsed if elapsed is not None and elapsed >= 0 else None})
         board.push(move)
         phase = next_phase(board, phase)
-        positions.append({"fen": board.fen(), "last_move": [chess.square_name(move.from_square), chess.square_name(move.to_square)], "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None, "phase": phase})
+        positions.append({"fen": board.fen(), "last_move": [chess.square_name(move.from_square), chess.square_name(move.to_square)],
+                          "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None,
+                          "phase": phase, "endgame_type": classify_endgame(board, phase)})
     return {"positions": positions, "moves": moves}

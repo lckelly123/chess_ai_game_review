@@ -250,6 +250,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .concept-list li + li { margin-top: 12px; }
 .concept-list li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
 .concept-placeholder { margin-top: 16px; color: var(--muted); font-size: 15px; line-height: 1.5; }
+.endgame-type { margin-top: 20px; color: var(--ink); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 @container coach (max-width: 610px) {
   .coach-content-layout { grid-template-columns: minmax(0, 1fr) 160px; gap: 20px; }
 }

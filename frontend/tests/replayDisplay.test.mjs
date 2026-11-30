@@ -6,6 +6,7 @@ import {build} from 'esbuild';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {replayGame} from './fixtures/replayGame.mjs';
+import {endgameGame} from './fixtures/endgameGame.mjs';
 import {replayNavigation, replayStops, restoreReplay} from '../src/replayNavigation.ts';
 
 const output = new URL(`../node_modules/.cache/replay-display-${process.pid}.mjs`, import.meta.url);
@@ -105,7 +106,7 @@ test('position concepts follow the selected pre-move position, including opponen
   assert.match(opponent, /Before 13\. Kf1/);
   assert.match(opponent, /<li>King defense<\/li>/);
   assert.doesNotMatch(opponent, /<li>Pawn break/);
-  assert.match(render(3, game, game.black, true), /Concepts are classified for middlegame positions/);
+  assert.match(render(3, game, game.black, true), /Endgame type unavailable/);
   assert.match(render(0, game), /Select a move to view its concepts/);
 });
 
@@ -126,4 +127,40 @@ test('saved individual coach reviews also carry position concepts without a whol
     0: {...replayGame.coach_responses[0], position_concepts: ['queen_play']},
   }};
   assert.match(render(1, game, game.black, true), /<li>Queen play<\/li>/);
+});
+
+test('endgame types follow the recorded pre-move position without engine or model results', () => {
+  assert.match(render(1, endgameGame), /<h3[^>]*>Endgame type<\/h3>/);
+  assert.match(render(1, endgameGame), /<p class="endgame-type">Rook endgame<\/p>/);
+  const afterExchange = render(2, endgameGame, endgameGame.white);
+  assert.match(afterExchange, /Before 1… Kxd5/);
+  assert.match(afterExchange, /<p class="endgame-type">Rook endgame<\/p>/);
+  assert.doesNotMatch(afterExchange, /<p class="endgame-type">Pawn endgame/);
+  const pawnDecision = render(3, endgameGame);
+  assert.match(pawnDecision, /Before 2\. a4/);
+  assert.match(pawnDecision, /<p class="endgame-type">Pawn endgame<\/p>/);
+  assert.match(render(0, endgameGame), /Select a move to view its endgame type/);
+});
+
+test('all saved endgame labels are readable even when concept generation is paused', () => {
+  const labels = {pawn: 'Pawn endgame', rook: 'Rook endgame', queen: 'Queen endgame',
+    bishop: 'Bishop endgame', knight: 'Knight endgame', queen_rook: 'Queen and rook endgame', other: 'Other endgame'};
+  for (const [type, label] of Object.entries(labels)) {
+    const game = {...endgameGame, positions: endgameGame.positions.map(position => ({...position, endgame_type: type})),
+      engine_analyses: {black: {status: 'completed', concept_status: 'paused', moves: {}, opponent_moves: {}}}};
+    const html = render(1, game);
+    assert.ok(html.includes(`<p class="endgame-type">${label}</p>`));
+    assert.doesNotMatch(html, /Automatic classification is paused|Waiting for classification|Concepts are classified for middlegame positions/);
+  }
+});
+
+test('practice conceals endgame types and missing types are distinct from other endgames', () => {
+  const game = {...replayGame, positions: replayGame.positions.map(position => ({...position, endgame_type: 'queen'}))};
+  const hidden = render(1, game);
+  assert.match(hidden, /Finish this practice to reveal the endgame type/);
+  assert.doesNotMatch(hidden, /<p class="endgame-type">/);
+  assert.match(render(1, game, game.black, true), /<p class="endgame-type">Queen endgame<\/p>/);
+  const missing = {...endgameGame, positions: endgameGame.positions.map(position => ({...position, endgame_type: null}))};
+  assert.match(render(1, missing), /Endgame type unavailable/);
+  assert.doesNotMatch(render(1, missing), /Other endgame|Waiting for classification/);
 });

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { GameAnalysisSummary, Move, Position } from './types';
+import type { EndgameType, GameAnalysisSummary, Move, Position } from './types';
 
 const conceptLabels: Record<string, string> = {
   pawn_structure: 'Pawn structure', pawn_weakness: 'Pawn weaknesses', pawn_break: 'Pawn break',
@@ -12,16 +12,25 @@ const conceptLabels: Record<string, string> = {
   conversion_simplification: 'Conversion through simplification', conversion_positional: 'Positional conversion',
 };
 
-export default function PositionConcepts({concepts, move, phase, concealed, status}: {
+const endgameLabels: Record<EndgameType, string> = {
+  pawn: 'Pawn endgame', queen: 'Queen endgame', rook: 'Rook endgame',
+  bishop: 'Bishop endgame', knight: 'Knight endgame', queen_rook: 'Queen and rook endgame', other: 'Other endgame',
+};
+
+export default function PositionConcepts({concepts, move, phase, endgameType, concealed, status}: {
   concepts?: string[] | null; move?: Move; phase?: Position['phase']; concealed: boolean;
+  endgameType?: EndgameType | null;
   status?: GameAnalysisSummary['concept_status'];
 }) {
   const id = useId();
-  const eligible = !!move && phase === 'middlegame';
-  const visible = eligible && !concealed && concepts != null;
-  const message = !move ? 'Select a move to view its concepts.'
+  const endgame = phase === 'endgame';
+  const eligible = !!move && (phase === 'middlegame' || endgame);
+  const visible = eligible && !concealed;
+  const endgameLabel = endgame && endgameType ? endgameLabels[endgameType] : undefined;
+  const message = !move ? endgame ? 'Select a move to view its endgame type.' : 'Select a move to view its concepts.'
     : !eligible ? 'Concepts are classified for middlegame positions.'
-    : concealed ? 'Finish this practice to reveal the concepts.'
+    : concealed ? endgame ? 'Finish this practice to reveal the endgame type.' : 'Finish this practice to reveal the concepts.'
+    : endgame ? 'Endgame type unavailable.'
     : concepts?.length === 0 ? 'No priority concepts identified.'
     : status === 'paused' ? 'Automatic classification is paused.'
     : status === 'failed' ? 'Classification paused. Resume it from the game library.'
@@ -29,9 +38,10 @@ export default function PositionConcepts({concepts, move, phase, concealed, stat
     : 'Not classified yet.';
 
   return <section className="position-concepts" aria-labelledby={`${id}-title`}>
-    <h3 id={`${id}-title`}>Position concepts</h3>
+    <h3 id={`${id}-title`}>{endgame ? 'Endgame type' : 'Position concepts'}</h3>
     {move && <p className="concept-position">Before {move.number}{move.color === 'white' ? '.' : '…'} {move.san}</p>}
-    {visible && concepts.length > 0 ? <ol className="concept-list" aria-label="Concepts in order of relevance">
+    {visible && endgameLabel ? <p className="endgame-type">{endgameLabel}</p>
+    : visible && !endgame && concepts && concepts.length > 0 ? <ol className="concept-list" aria-label="Concepts in order of relevance">
       {concepts.map(concept => <li key={concept}>{conceptLabels[concept] ?? concept.replaceAll('_', ' ')}</li>)}
     </ol> : <p className="concept-placeholder">{message}</p>}
   </section>;
