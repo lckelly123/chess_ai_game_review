@@ -117,6 +117,8 @@ test('practice conceals concepts, and pending, empty and failed classifications 
   assert.match(render(1, withConcepts(null, 'running'), replayGame.black, true), /Waiting for classification/);
   assert.match(render(1, withConcepts(null, 'not_run'), replayGame.black, true), /Not classified yet/);
   assert.match(render(1, withConcepts(null, 'failed'), replayGame.black, true), /Classification paused/);
+  assert.match(render(1, withConcepts(null, 'paused'), replayGame.black, true), /Automatic classification is paused/);
+  assert.match(render(1, withConcepts(['pawn_break'], 'paused'), replayGame.black, true), /<li>Pawn break<\/li>/);
 });
 
 test('saved individual coach reviews also carry position concepts without a whole-game job', () => {

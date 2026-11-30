@@ -32,6 +32,11 @@ PGN = ('[White "alice"]\n[Black "bob"]\n[Result "1-0"]\n\n'
        '16. Bd3 c6 17. Bd2 Qc7 18. Qc2 d5 19. exd5 cxd5 1-0')
 
 
+@pytest.fixture(autouse=True)
+def enable_classifier_for_tests(monkeypatch):
+    monkeypatch.setenv("CONCEPT_CLASSIFICATION_ENABLED", "true")
+
+
 def response(text='{"concepts":["pawn_break","bishop_play"]}', **overrides):
     data = completed_response(**overrides)
     data["output"][1]["content"][0]["text"] = text
@@ -150,6 +155,33 @@ def classifier_factory(calls, fail_on=None):
     async def factory():
         yield FakeClassifier(calls, fail_on)
     return factory
+
+
+@pytest.mark.parametrize("setting", [None, "false"])
+def test_disabled_classification_survives_restart_and_review_requests(test_db_url, monkeypatch, setting):
+    if setting is None:
+        monkeypatch.delenv("CONCEPT_CLASSIFICATION_ENABLED")
+    else:
+        monkeypatch.setenv("CONCEPT_CLASSIFICATION_ENABLED", setting)
+    db, game = reviewed_database(test_db_url)
+    claimed = db.claim_concept_position()
+    assert db.save_concept_classification(claimed, {"concepts": ["pawn_break"], "metadata": {}})
+    before = rows(db)
+    factory = Mock(side_effect=AssertionError("Paused classification must not call the model"))
+    for _ in range(2):
+        app = create_app(test_db_url, classifier_factory=factory)
+        with TestClient(app) as client:
+            assert app.state.concepts.worker is None
+            assert not app.state.concepts.enabled
+            result = client.post(f'/api/games/{game["id"]}/analysis', json={"username": "alice"})
+            assert result.status_code == 202
+            assert result.json()["concept_status"] == "paused"
+            assert result.json()["concept_completed"] == 1
+            app.state.concepts.notify()
+            assert not app.state.concepts.wake.is_set()
+            assert client.get("/api/health").json() == {"status": "ok"}
+    factory.assert_not_called()
+    assert rows(db) == before
 
 
 def test_startup_backfills_completed_reviews_for_both_sides_without_rerunning_coach(test_db_url):
