@@ -19,6 +19,11 @@ OPENING_MIGRATION = "lichess_opening_names_v1"
 DATA_DIRECTORY = Path(__file__).with_name("openings") / "lichess"
 
 
+def opening_family(name: str | None) -> str | None:
+    """The pinned dataset separates a family from its variations with a colon."""
+    return name.partition(":")[0].strip() or None if name else None
+
+
 @cache
 def _opening_names() -> dict[str, str]:
     """Build the shared position index once per process, without network access."""
