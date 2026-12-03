@@ -7,22 +7,6 @@
 .analytics-toolbar > p { font-size: 13px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 .analytics-toolbar > p span { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .analytics-section { padding-top: 36px; }
-.analytics-section + .analytics-section { border-top: 1px solid var(--line); margin-top: 32px; }
-.analytics-section-heading { display: flex; align-items: baseline; gap: 16px; margin-bottom: 24px; }
-.analytics-section-heading h2 { font-size: 24px; font-weight: 550; letter-spacing: -.02em; }
-.analytics-section-heading p { font-size: 12px; color: var(--muted); }
-.analytics-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
-.analytics-chart { margin: 0; padding: 0 0 20px; min-width: 0; }
-.analytics-chart h3 { font-size: 16px; font-weight: 550; line-height: 1.5; }
-.analytics-chart-meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; color: var(--muted); font-size: 11px; line-height: 1.5; min-height: 24px; }
-.analytics-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-.analytics-legend span { display: inline-flex; gap: 6px; align-items: center; }
-.analytics-legend i { display: inline-block; width: 9px; height: 9px; }
-.analytics-plot { width: 100%; max-width: 760px; margin: 12px auto 0; }
-.analytics-plot svg { display: block; width: 100%; overflow: visible; font-family: inherit; font-variant-numeric: tabular-nums; }
-.analytics-gridline { stroke: var(--line); stroke-width: 1; }
-.analytics-tick { fill: var(--muted); font-size: 11px; }
-.analytics-value { fill: var(--ink); font-size: 11px; }
 .analytics-chart-note, .analytics-explanation { font-size: 12px; line-height: 1.65; color: var(--muted); max-width: 75ch; }
 .analytics-explanation { margin: -8px 0 28px; }
 .analytics-data { margin-top: 12px; font-size: 12px; }
@@ -32,17 +16,12 @@
 .analytics th { color: var(--muted); font-weight: 500; text-align: left; }
 .analytics-data th, .analytics-data td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .analytics-data td { text-align: right; }
-.analytics-heatmap .analytics-table-scroll { margin-top: 20px; margin-bottom: 16px; }
-.analytics-heatmap table { table-layout: fixed; min-width: 290px; border-collapse: separate; border-spacing: 3px; }
-.analytics-heatmap th { font-size: 10px; text-align: center; height: 27px; }
-.analytics-heatmap th:first-child { text-align: left; width: 48px; }
-.analytics-heatmap td { text-align: center; height: 31px; font-size: 12px; }
 .analytics-empty { padding: 20px 0 0; display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; font-size: 13px; line-height: 1.6; color: var(--muted); }
 .performance-phases { min-width: 0; }
 .performance-phase { padding: 24px; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 24px; min-width: 0; }
 .performance-phase-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 20px; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
 .performance-phase-heading > svg { color: var(--muted); flex: 0 0 auto; }
-.performance-phase-heading h3 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.performance-phase-heading h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .performance-phase-heading p { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 4px; }
 .performance-opening-list { display: grid; gap: 24px; margin-bottom: 24px; }
 .performance-bar { min-width: 0; }
@@ -86,8 +65,6 @@
 @media (prefers-reduced-motion: reduce) { .performance-chevron { transition: none; } }
 @media (max-width: 800px) {
   .performance-scroll-hint { display: block; }
-  .analytics-pair { grid-template-columns: 1fr; gap: 20px; }
-  .analytics-heatmap { max-width: 560px; width: 100%; }
 }
 @media (max-width: 500px) {
   .performance-phase { padding: 16px 12px; }
@@ -102,8 +79,5 @@
   .analytics-filters { gap: 12px; }
   .analytics-filters label { flex: 1; min-width: 0; }
   .analytics-filters select { min-width: 0; width: 100%; font-size: 12px; }
-  .analytics-section-heading { flex-direction: column; gap: 6px; }
   .analytics-section { padding-top: 28px; }
-  .analytics-chart h3 { font-size: 15px; }
-  .analytics-chart-meta { gap: 8px; }
 }

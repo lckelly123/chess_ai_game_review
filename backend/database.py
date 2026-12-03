@@ -70,14 +70,16 @@ class Database:
             self._upgrade_opening_names(db)
             self._upgrade_endgame_types(db)
             self._upgrade_move_quality(db)
-            migration = "dashboard_performance_v2"
+            migration = "dashboard_performance_v3"
             if not db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (migration,)).fetchone():
                 for game in db.execute("SELECT game_id,opening_name FROM games").fetchall():
                     db.execute("UPDATE games SET opening_family=%s WHERE game_id=%s",
                                (opening_family(game["opening_name"]), game["game_id"]))
                 for profile in db.execute("SELECT username FROM profiles ORDER BY username").fetchall():
                     refresh_player(db, profile["username"])
-                db.execute("DROP TABLE IF EXISTS analytics_phase,analytics_sharpness,analytics_outlook")
+                db.execute("""DROP TABLE IF EXISTS analytics_tactical,analytics_decision_context,
+                    analytics_piece_comparison,analytics_context_outlook,
+                    analytics_phase,analytics_sharpness,analytics_outlook""")
                 db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (migration,))
 
     @staticmethod
@@ -179,7 +181,7 @@ class Database:
         with self.connection() as db:
             if refresh:
                 return refresh_player(db, username)
-            # All seven tables must come from the same committed refresh.
+            # All three phase tables must come from the same committed refresh.
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             return read_player(db, username)
 

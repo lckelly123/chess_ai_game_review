@@ -3,7 +3,8 @@ from typing import get_args
 
 import pytest
 
-from backend.analytics import aggregate_moves, position_outlook
+from backend.analytics import position_outlook
+from backend.insights.aggregation import aggregate_moves
 from backend.chess_games import normalize_game
 from backend.concepts.classifier import Concept
 from backend.database import Database
@@ -140,17 +141,19 @@ def test_backfill_and_concept_refresh_preserve_coach_projection_and_source_evide
     middle = db.analytics("alice")["time_controls"][0]["middlegame"]
     assert len(middle) == 3
     assert all(row["move_count"] == row["game_count"] == 1 for row in middle)
+    retired = ("tactical", "decision_context", "piece_comparison", "context_outlook", "phase", "sharpness", "outlook")
     with db.connection() as conn:
         before = conn.execute("""SELECT m.*,g.pgn_hash,g.time_class,g.time_control_raw,
             m.coach_metadata->'classification_version' AS classification_version
             FROM game_moves m JOIN games g USING(game_id) ORDER BY m.move_id""").fetchall()
-        # Simulate an installed v1 database at the migration boundary.
-        for table in ("phase", "sharpness", "outlook"):
+        # Simulate an installed dashboard with retired summaries at the migration boundary.
+        for table in retired:
             conn.execute(f"CREATE TABLE analytics_{table} (old_value INTEGER)")
+            conn.execute(f"INSERT INTO analytics_{table} VALUES (42)")
         for table in ("opening", "middlegame", "endgame"):
             conn.execute(f"DELETE FROM analytics_{table}")
         conn.execute("UPDATE games SET opening_family=NULL")
-        conn.execute("DELETE FROM schema_migrations WHERE name='dashboard_performance_v2'")
+        conn.execute("DELETE FROM schema_migrations WHERE name='dashboard_performance_v3'")
     migrated = Database(test_db_url)
     after_snapshot = migrated.analytics("alice")
     assert after_snapshot["time_controls"][0]["middlegame"] == middle
@@ -160,7 +163,8 @@ def test_backfill_and_concept_refresh_preserve_coach_projection_and_source_evide
             m.coach_metadata->'classification_version' AS classification_version
             FROM game_moves m JOIN games g USING(game_id) ORDER BY m.move_id""").fetchall()
         assert all(conn.execute("SELECT to_regclass(%s) AS name", (f"analytics_{table}",)).fetchone()["name"] is None
-                   for table in ("phase", "sharpness", "outlook"))
+                   for table in retired)
+    assert Database(test_db_url).analytics("alice") == after_snapshot
     assert before == after
     assert aggregate_moves(before) == aggregate_moves(after)
     assert [row["coach_metadata"] for row in original] == [row["coach_metadata"] for row in after]

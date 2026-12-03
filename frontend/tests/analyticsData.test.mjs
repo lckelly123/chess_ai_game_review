@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { combineAnalytics, emptySummary, groupedOutlook, performanceAccuracy } from '../src/analyticsData.ts';
+import { combineAnalytics, emptySummary, performanceAccuracy } from '../src/analyticsData.ts';
 
 const row = (control) => ({...emptySummary(), time_class: 'blitz', time_control_raw: control});
 const totals = (values, errors = 0) => ({
@@ -45,31 +45,4 @@ test('pillars and subconcepts remain separate and coverage never sums their over
   assert.equal(result.middlegame.find(row => row.category_type === 'subconcept').move_count, 1);
   assert.equal(result.coverage.graded_move_count, 2);
   assert.equal(result.endgame.length, 2);
-});
-
-test('all six piece rows and columns survive aggregation with actual piece on rows', () => {
-  const a = row('180', 0, 0), b = row('300', 0, 0);
-  a.piece_comparison.counts.pawn.knight = 2;
-  b.piece_comparison.counts.pawn.knight = 3;
-  b.piece_comparison.counts.knight.pawn = 1;
-  const matrix = combineAnalytics([a, b]).piece_comparison.counts;
-  assert.equal(Object.keys(matrix).length, 6);
-  assert.ok(Object.values(matrix).every(inner => Object.keys(inner).length === 6));
-  assert.equal(matrix.pawn.knight, 5);
-  assert.equal(matrix.knight.pawn, 1);
-});
-
-test('positional chart folds Worse and Better while the original five-band data stays intact', () => {
-  const counts = emptySummary().context_outlook.counts;
-  counts.Losing.Attack = 2;
-  counts.Worse.Attack = 3;
-  counts.Equal.Improve = 4;
-  counts.Better.Convert = 5;
-  counts.Winning.Convert = 6;
-  const before = structuredClone(counts);
-  assert.deepEqual(groupedOutlook(counts), [
-    {label: 'Losing', values: [5, 0, 0, 0]}, {label: 'Equal', values: [0, 0, 4, 0]},
-    {label: 'Winning', values: [0, 0, 0, 11]},
-  ]);
-  assert.deepEqual(counts, before);
 });
