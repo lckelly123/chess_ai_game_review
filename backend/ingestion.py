@@ -9,7 +9,7 @@ import chess
 from .chess_games import parse_game
 from .endgame_classification import classify_endgame
 from .game_phase import next_phase
-from .opening_classification import classify_opening
+from .opening_classification import classify_opening, opening_family
 
 INGESTION_VERSION = 1
 PIECES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
@@ -47,6 +47,7 @@ def import_records(record, now):
         except (KeyError, ValueError):
             pass
     ending, ending_raw = termination(raw, game)
+    opening = classify_opening(game)
     fields = {
         "game_id": record["id"], "source": "chess.com", "source_game_id": str(raw["uuid"]) if raw.get("uuid") else None,
         "source_url": record["url"], "white_username": record["white"], "white_rating": record.get("white_rating"),
@@ -56,7 +57,7 @@ def import_records(record, now):
         "termination": ending, "termination_raw": ending_raw, "time_class": record.get("time_class", "unknown"),
         "time_control_raw": control_raw, "initial_seconds": base, "increment_seconds": increment,
         "time_control_status": "parsed" if control else "unsupported" if control_raw else "missing",
-        "opening_name": classify_opening(game), "opening_family": None, "eco_code": record.get("eco") or None,
+        "opening_name": opening, "opening_family": opening_family(opening), "eco_code": record.get("eco") or None,
         "initial_fen": board.fen(), "raw_pgn": record["pgn"], "raw_metadata": raw,
         "pgn_hash": hashlib.sha256(record["pgn"].encode()).hexdigest(), "ingestion_version": INGESTION_VERSION,
     }

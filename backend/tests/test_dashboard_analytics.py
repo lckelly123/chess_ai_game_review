@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.analytics import aggregate_moves, empty_summary, position_outlook, preferred_piece, TABLES
+from backend.analytics import aggregate_moves, empty_summary, position_outlook, preferred_piece, TABLES, CLASSIFICATION_TABLES
 from backend.chess_games import normalize_game
 from backend.coach.classification import CLASSIFICATION_VERSION
 from backend.coach.move_review import MoveReview
@@ -108,18 +108,19 @@ def test_storage_hooks_are_player_scoped_idempotent_and_resettable(test_db_url):
     save_coach(db, rapid, review)
     summary = db.analytics("alice", refresh=True)
     group = next(row for row in summary["time_controls"] if row["time_class"] == "rapid")
-    assert group["phase"]["opening_moves"] == group["phase"]["opening_errors"] == 1
+    assert group["coverage"]["graded_move_count"] == 1
+    assert group["opening"] == []  # The final board and other moves are still unevaluated.
     assert group["decision_context"]["improve_count"] == 1
-    assert db.analytics("bob")["time_controls"][0]["phase"]["opening_moves"] == 1
+    assert db.analytics("bob")["time_controls"][0]["coverage"]["graded_move_count"] == 1
     assert db.analytics("bob")["time_controls"][0]["decision_context"]["improve_count"] == 0
     with db.connection() as conn:
         for name in TABLES:
             rows = conn.execute(f"SELECT * FROM analytics_{name} WHERE username='alice'").fetchall()
-            assert len(rows) == 2
+            assert len(rows) == (2 if name in CLASSIFICATION_TABLES else 0)
             assert all(row["updated_at"] == summary["updated_at"] for row in rows)
     db.reset_analysis(rapid["id"])
-    assert all(row["phase"]["opening_moves"] == 0 for row in db.analytics("alice")["time_controls"])
-    assert db.analytics("bob")["time_controls"][0]["phase"]["opening_moves"] == 0
+    assert all(row["coverage"]["graded_move_count"] == 0 for row in db.analytics("alice")["time_controls"])
+    assert db.analytics("bob")["time_controls"][0]["coverage"]["graded_move_count"] == 0
 
 
 def test_reimport_removes_obsolete_controls_and_startup_backfills(test_db_url):
@@ -135,7 +136,7 @@ def test_reimport_removes_obsolete_controls_and_startup_backfills(test_db_url):
     with db.connection() as conn:
         for name in TABLES:
             conn.execute(f"DELETE FROM analytics_{name}")
-        conn.execute("DELETE FROM schema_migrations WHERE name='dashboard_analytics_v1'")
+        conn.execute("DELETE FROM schema_migrations WHERE name='dashboard_performance_v2'")
     assert Database(test_db_url).analytics("alice")["time_controls"] == snapshot["time_controls"]
 
 
@@ -144,7 +145,7 @@ def test_failed_rebuild_rolls_back_all_seven_tables(test_db_url, monkeypatch):
     db.save_import("alice", [normalize_game(raw_game(), "alice")], 100)
     before = db.analytics("alice")
     broken = empty_summary()
-    broken["phase"]["opening_errors"] = -1
+    broken["decision_context"]["attack_count"] = -1
     monkeypatch.setattr("backend.analytics.aggregate_moves", lambda _: {("rapid", "600"): broken})
     with pytest.raises(psycopg.errors.CheckViolation):
         db.analytics("alice", refresh=True)

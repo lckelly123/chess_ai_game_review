@@ -4,23 +4,39 @@ export const motifs = ['hanging_piece', 'fork', 'pin_skewer', 'discovered_attack
 export const contexts = ['Attack', 'Defend', 'Improve', 'Convert'] as const;
 export const pieces = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'] as const;
 export const outlooks = ['Losing', 'Worse', 'Equal', 'Better', 'Winning'] as const;
-export const phases = ['Opening', 'Middlegame', 'Endgame'] as const;
-export const sharpness = ['Forgiving', 'Flexible', 'Selective', 'Demanding', 'Critical'] as const;
+export const endgameTypes = [
+  ['pawn', 'King & pawn'], ['single_rook', 'Single rook'], ['double_rook', 'Double rook'],
+  ['bishop', 'Bishop'], ['knight', 'Knight'], ['queen', 'Queen'], ['mixed_material', 'Mixed material'],
+] as const;
+export const outlookLabels = ['Decisively losing', 'Slightly worse', 'Equal', 'Slightly better', 'Decisively winning'] as const;
 type Counts = Record<string, number>;
+export type AccuracyTotals = {
+  weighted_accuracy_sum: number; weight_sum: number; inverse_accuracy_sum: number;
+  move_count: number; error_count: number; game_count: number;
+};
+export type OpeningPerformance = AccuracyTotals & {opening_family: string};
+export type MiddlegamePerformance = AccuracyTotals & {category_type: 'pillar' | 'subconcept'; category_id: string};
+export type EndgamePerformance = AccuracyTotals & {endgame_type: string; position_outlook: string};
+export type Pillar = {id: string; label: string; concepts: {id: string; label: string}[]};
+type Coverage = {move_count: number; game_count: number; graded_move_count: number;
+  middlegame_move_count: number; classified_middlegame_count: number};
 export type AnalyticsSummary = {
   tactical: Counts; decision_context: Counts;
   piece_comparison: { counts: Record<string, Counts> };
   context_outlook: { counts: Record<string, Counts> };
-  phase: Counts; sharpness: Counts; outlook: Counts;
+  opening: OpeningPerformance[]; middlegame: MiddlegamePerformance[]; endgame: EndgamePerformance[];
+  coverage: Coverage;
 };
 export type TimeControlSummary = AnalyticsSummary & { time_class: string; time_control_raw: string };
 export type AnalyticsData = {
   username: string; updated_at: string | null; calculation_version: number;
+  pillars: Pillar[];
   time_controls: TimeControlSummary[];
 };
 
 export function emptySummary(): AnalyticsSummary {
-  return { tactical: {}, decision_context: {}, phase: {}, sharpness: {}, outlook: {},
+  return { tactical: {}, decision_context: {}, opening: [], middlegame: [], endgame: [],
+    coverage: {move_count: 0, game_count: 0, graded_move_count: 0, middlegame_move_count: 0, classified_middlegame_count: 0},
     piece_comparison: {counts: Object.fromEntries(pieces.map(piece => [piece, Object.fromEntries(pieces.map(other => [other, 0]))]))},
     context_outlook: {counts: Object.fromEntries(outlooks.map(outlook => [outlook, Object.fromEntries(contexts.map(context => [context, 0]))]))} };
 }
@@ -28,7 +44,7 @@ export function emptySummary(): AnalyticsSummary {
 export function combineAnalytics(rows: TimeControlSummary[]): AnalyticsSummary {
   const result = emptySummary();
   for (const row of rows) {
-    for (const name of ['tactical', 'decision_context', 'phase', 'sharpness', 'outlook'] as const) {
+    for (const name of ['tactical', 'decision_context'] as const) {
       for (const [key, value] of Object.entries(row[name])) result[name][key] = (result[name][key] ?? 0) + value;
     }
     for (const name of ['piece_comparison', 'context_outlook'] as const) {
@@ -36,16 +52,31 @@ export function combineAnalytics(rows: TimeControlSummary[]): AnalyticsSummary {
         for (const [key, value] of Object.entries(inner)) result[name].counts[outer][key] += value;
       }
     }
+    for (const key of Object.keys(result.coverage) as (keyof Coverage)[]) result.coverage[key] += row.coverage[key];
   }
+  // A game's exact time control is unique: game counts are additive across
+  // controls for the SAME category, never across overlapping categories.
+  result.opening = combinePerformance(rows.flatMap(row => row.opening), row => row.opening_family);
+  result.middlegame = combinePerformance(rows.flatMap(row => row.middlegame), row => `${row.category_type}:${row.category_id}`);
+  result.endgame = combinePerformance(rows.flatMap(row => row.endgame), row => `${row.endgame_type}:${row.position_outlook}`);
   return result;
 }
 
-export function ratePoints(counts: Counts, categories: readonly string[]) {
-  return categories.map(label => {
-    const errors = counts[`${label.toLowerCase()}_errors`] ?? 0;
-    const moves = counts[`${label.toLowerCase()}_moves`] ?? 0;
-    return { label, errors, moves, rate: moves ? errors / moves * 100 : null };
-  });
+const totalFields = ['weighted_accuracy_sum', 'weight_sum', 'inverse_accuracy_sum', 'move_count', 'error_count', 'game_count'] as const;
+
+function combinePerformance<T extends AccuracyTotals>(rows: T[], identify: (row: T) => string): T[] {
+  const groups = new Map<string, T>();
+  for (const row of rows) {
+    const key = identify(row), existing = groups.get(key);
+    if (existing) for (const field of totalFields) existing[field] += row[field];
+    else groups.set(key, {...row});
+  }
+  return [...groups.values()];
+}
+
+export function performanceAccuracy(row?: AccuracyTotals): number | null {
+  if (!row?.move_count || row.weight_sum <= 0 || row.inverse_accuracy_sum <= 0) return null;
+  return (row.weighted_accuracy_sum / row.weight_sum + row.move_count / row.inverse_accuracy_sum) / 2;
 }
 
 export function groupedOutlook(counts: Record<string, Counts>) {

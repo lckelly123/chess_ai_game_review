@@ -250,14 +250,23 @@ def seeded(db):
     return games
 
 
-def test_snapshot_matches_dashboard_counts_and_survives_source_edits(test_db_url):
+def test_snapshot_keeps_legacy_datasets_and_survives_source_edits(test_db_url):
     db = Database(test_db_url)
     games = seeded(db)
     store = InsightStore(test_db_url)
     scope = Scope(username='ALICE').model_dump()
     row, created = store.start(scope, str(uuid4()), PROMPT.read_text(), InsightSettings())
     data = store.snapshot(row['id'])
-    assert created and data['analytics'] == db.analytics('alice')['time_controls']
+    assert created
+    dashboard = db.analytics('alice')['time_controls']
+    for legacy, current in zip(data['analytics'], dashboard):
+        assert set(legacy) == {'time_class', 'time_control_raw', 'tactical', 'decision_context',
+                               'piece_comparison', 'context_outlook', 'phase', 'sharpness', 'outlook'}
+        for key in ('tactical', 'decision_context', 'piece_comparison', 'context_outlook'):
+            assert legacy[key] == current[key]
+        assert legacy['phase']['opening_moves'] == legacy['phase']['opening_errors'] == 2
+        assert sum(value for key, value in legacy['sharpness'].items() if key.endswith('_moves')) == 2
+        assert legacy['outlook']['better_moves'] == 2
     assert len(data['records']) == 2 and all(item['player_color'] == 'white' for item in data['records'])
     assert row['coverage']['reviewed_errors'] == 2
     with db.connection() as conn:

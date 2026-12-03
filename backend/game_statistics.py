@@ -23,28 +23,43 @@ def move_accuracy(before: float, after: float) -> float:
                         - 3.166924740191411 + 1))
 
 
-def game_accuracy(cps: list[float], start_color: str) -> dict:
-    """Exact Lichess volatility-weighted / harmonic aggregation, without rounding."""
+def accuracy_contributions(cps: list[float], start_color: str) -> list[tuple[str, float, float]]:
+    """Move color, accuracy and weight, computed on the original full timeline."""
     if len(cps) < 3:
-        return {"white": None, "black": None}
+        return []
     wins = [win_percent(cp) for cp in cps]
     size = max(2, min(8, (len(cps) - 1) // 10))
     windows = [wins[:size]] * max(0, min(size, len(wins)) - 2)
     windows += [wins[i:i + size] for i in range(max(1, len(wins) - size + 1))]
-    by_color = {"white": [], "black": []}
+    contributions = []
     for index, (before, after, window) in enumerate(zip(wins, wins[1:], windows)):
         color = start_color if index % 2 == 0 else ("black" if start_color == "white" else "white")
         accuracy = move_accuracy(before, after) if color == "white" else move_accuracy(after, before)
-        by_color[color].append((accuracy, max(0.5, min(12, pstdev(window)))))
-    result = {}
-    for color, values in by_color.items():
-        if not values:
-            result[color] = None
-            continue
-        weighted = sum(accuracy * weight for accuracy, weight in values) / sum(weight for _, weight in values)
-        harmonic = len(values) / sum(1 / max(1, accuracy) for accuracy, _ in values)
-        result[color] = (weighted + harmonic) / 2
-    return result
+        contributions.append((color, accuracy, max(0.5, min(12, pstdev(window)))))
+    return contributions
+
+
+def accuracy_totals(values) -> dict:
+    values = list(values)
+    return {"weighted_accuracy_sum": sum(accuracy * weight for accuracy, weight in values),
+            "weight_sum": sum(weight for _, weight in values),
+            "inverse_accuracy_sum": sum(1 / max(1, accuracy) for accuracy, _ in values),
+            "move_count": len(values)}
+
+
+def accuracy_from_totals(totals) -> float | None:
+    if not totals["move_count"]:
+        return None
+    return (totals["weighted_accuracy_sum"] / totals["weight_sum"]
+            + totals["move_count"] / totals["inverse_accuracy_sum"]) / 2
+
+
+def game_accuracy(cps: list[float], start_color: str) -> dict:
+    """Exact Lichess volatility-weighted / harmonic aggregation, without rounding."""
+    contributions = accuracy_contributions(cps, start_color)
+    return {color: accuracy_from_totals(accuracy_totals(
+        (accuracy, weight) for mover, accuracy, weight in contributions if mover == color))
+        for color in ("white", "black")}
 
 
 def position_evaluation(evidence: dict, ply: int, fen: str) -> dict | None:

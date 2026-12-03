@@ -49,54 +49,89 @@ practice concealment. Middlegames continue to show saved LLM position concepts.
 
 ## Dashboard summaries
 
-The Analytics tab reads seven persisted tables. Every table has one row per
-`(username, time_class, time_control_raw)`, plus `calculation_version` and
-`updated_at`. Source decisions remain in `game_moves`; summaries contain no
-per-game records and can be rebuilt without an engine or model request.
+The Analytics tab reads seven persisted tables. The first four retain one row
+per `(username, time_class, time_control_raw)`. The three performance tables add
+one row per category within that scope. All rows have `calculation_version` and
+`updated_at`. Source decisions remain in `game_moves`; summaries are replaceable.
 
-| Table | Stored measures |
+| Table | Stored measures / grouping |
 | --- | --- |
 | `analytics_tactical` | Eight counts: four motifs × missed/allowed |
 | `analytics_decision_context` | Attack, Defend, Improve, Convert counts |
-| `analytics_piece_comparison` | Named JSONB matrix: actual piece → engine-preferred piece → count |
-| `analytics_context_outlook` | Named JSONB matrix: five outlooks → four contexts → count |
-| `analytics_phase` | Error and eligible-move counts for three phases |
-| `analytics_sharpness` | Error and eligible-move counts for five sharpness categories |
-| `analytics_outlook` | Error and eligible-move counts for five outlook categories |
+| `analytics_piece_comparison` | Actual piece → engine-preferred piece → positional-error count |
+| `analytics_context_outlook` | Five outlooks → four contexts → positional-error count |
+| `analytics_opening` | Accuracy totals and counts per `opening_family`, using only opening decisions |
+| `analytics_middlegame` | Accuracy totals and counts per `category_type` (pillar/subconcept) and `category_id` |
+| `analytics_endgame` | Accuracy totals and counts per `endgame_type` × `position_outlook` |
 
-Only the selected player's decisions are eligible, even though engine analysis
-covers both colors. Completed evidence must match the current PGN hash. Errors
-are Inaccuracy, Mistake and Blunder; Best, Excellent and Good also count in rate
-denominators. Uncertain and missing grades count in neither. Missing sharpness
-or outlook excludes a move from that metric only. Coach charts require supported
-saved classifications; absent historical objectives are never inferred. A
-positional review without an objective can still contribute its known piece pair
-to the heatmap. The engine-preferred piece is identified from rank one's origin
-square on the saved pre-move board, including pawn promotions and king castling.
+Each performance row stores `weighted_accuracy_sum`, `weight_sum`,
+`inverse_accuracy_sum`, `move_count`, `error_count`, and `game_count`.
+Accuracy is `(weighted_accuracy_sum / weight_sum + move_count / inverse_accuracy_sum) / 2`.
+The inverse accumulator sums `1 / max(1, move_accuracy)`, retaining the existing
+harmonic floor. The shared game-accuracy functions calculate each decision's
+accuracy and volatility weight on its original full game timeline **before**
+filtering by player, phase, or category. Opponent evaluations and the saved
+final-board evaluation are required. Missing, bounded, stale-PGN, or incomplete
+timelines contribute no performance samples. Separately searched played-move
+scores never substitute for the next board's rank-one score. No engine or model
+request is made to rebuild these summaries.
+
+Performance uses the same accuracy-eligible moves as whole-game accuracy,
+independently of categorical move grades. Error counts include only Inaccuracy,
+Mistake and Blunder among those moves. The four existing classification charts
+retain their original reliable-grade and coach-classification eligibility rules.
+The coach's seven-dataset projection, prompts, tools and saved reports are
+unchanged: its phase/sharpness/outlook datasets are still computed directly from
+source decisions in memory and do not read the retired summary tables.
+
+Opening families use the pinned opening name's text before its first colon.
+Imports populate `games.opening_family`; unmatched/custom-start games remain
+null and appear as “Unclassified opening” if they contain eligible opening moves.
+Full opening names and PGNs are preserved.
+
+Middlegame stores six pillar rows and up to 23 subconcept rows per scope. The
+fixed taxonomy is returned as `pillars` in the analytics API. Every qualifying
+move counts once per concept and once per relevant pillar, even with multiple
+concepts under that pillar. Null or empty concepts produce no category row.
+Pillar statistics must not be assembled by adding their overlapping subconcepts.
+
+Endgame material is derived from each pre-move material snapshot. Pawn, bishop,
+knight and queen categories allow only kings, optional pawns and that piece type.
+Rook-only endings use the largest rook count on either side: one is
+`single_rook`, two is `double_rook`; asymmetrical configurations are allowed.
+Other combinations, including more than two rooks on either side, use
+`mixed_material`. The existing replay `game_moves.endgame_type` classification
+is preserved; this finer dashboard grouping does not modify coaching or replay.
 
 Outlook uses the exact pre-move rank-one evaluation, converted from stored White
 perspective to the player/mover: Losing below −300 cp, Worse from −300 to below
 −50, Equal from −50 through +50, Better above +50 through +300, Winning above
-+300. Forced mates map to Winning or Losing; missing/bounded scores do not get
-an outlook. All five bands remain in storage; only the positional chart combines
-Worse into Losing and Better into Winning. Combined time-control rates divide
-the summed error counts by summed eligible-move counts. Zero denominators are
-displayed as no data, never as zero percent.
++300. Forced mates map to Winning or Losing. The heatmap displays all five;
+the existing positional chart still combines Worse with Losing and Better with
+Winning.
 
-The `dashboard_analytics_v1` startup migration backfills existing profiles once.
-Imports (including source/time-control changes), saved engine results, saved
-game-linked coach reviews, and resets rebuild affected players in the same
-transaction as the source change. A per-player advisory lock serializes rebuilds;
-one source query provides their snapshot. Rebuilds replace all seven sets of rows,
-removing obsolete controls, with a shared timestamp. Reads use a repeatable-read
-snapshot so they cannot mix generations from different tables.
+Selected time controls sum accuracy accumulators before calculating the score.
+Distinct-game counts are additive across disjoint time controls for the same
+category, never across overlapping categories. Overall coverage is counted from
+source decisions and returned per time control, rather than summing pillar rows.
+Absent performance rows display “No data”, never zero accuracy. Numeric cell
+labels, keyboard-operable cell details and expandable data tables expose samples,
+errors and distinct games.
+
+The transactional `dashboard_performance_v2` startup migration populates opening
+families, rebuilds all player summaries and drops `analytics_phase`,
+`analytics_sharpness`, and `analytics_outlook`. It preserves games, moves,
+engine evidence, concepts, coaching and practice history. Imports, saved engine
+results, saved final game statistics, successful concept classifications,
+game-linked coach saves, and resets rebuild affected players. Per-player advisory
+locks serialize rebuilds; reads use repeatable-read snapshots.
 
 `GET /api/analytics?username=...` reads summaries; `POST
 /api/analytics/refresh?username=...` rebuilds and returns them. Page-load refresh
 runs independently of game syncing, and the Analytics page offers manual refresh
 and reads saved updates every ten seconds while visible. Sync failure cannot
-prevent refresh from saved evidence. Newly imported but unanalyzed games establish
-zero-count time-control rows without launching analysis.
+prevent refresh from saved evidence. Unanalyzed imports establish time-control
+choices without launching analysis.
 
 ```mermaid
 erDiagram

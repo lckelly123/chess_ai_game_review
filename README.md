@@ -146,6 +146,28 @@ Ordered attempts, technical grading failures, and the final Best, Excellent or G
 
 All engine evidence now lives once per recorded move in `game_moves`; `analysis_jobs` holds only background progress and coaching ownership. Both player views reuse the same rows. Stored CP/mate scores use White’s perspective, including bound reversal for Black; API adapters supply the mover-relative evidence expected by grading and coaching. Raw PGN hashes and separate reset generations prevent stale writes. Analysis is resumable, and the single-API-worker requirement remains.
 
+## Performance Data in Analytics
+
+The third Analytics section contains opening-family accuracy bars, six expandable
+middlegame pillars and their 23 subconcepts, and an endgame material/outlook
+heatmap. Every statistic retains contributing moves, errors, and distinct games.
+The existing Tactical and Positional sections are preserved.
+
+Performance reuses the exact whole-game accuracy formula, including original
+game volatility weights and the harmonic component. Only complete saved engine
+timelines contribute; middlegame categories additionally require saved concept
+labels. Speed and exact time-control filters merge the underlying accumulators,
+not displayed percentages. Missing samples remain distinct from low accuracy.
+
+Startup migrates the old phase/sharpness/outlook summary tables to
+`analytics_opening`, `analytics_middlegame`, and `analytics_endgame`, backfilling
+from saved evidence without engine or model calls. Final game evaluations and
+new concept classifications refresh the summaries automatically. Games, reviews
+and practice history are retained. See [the storage contract](docs/storage.md#dashboard-summaries).
+
+The coach continues using its existing seven datasets independently of the new
+performance summaries; its prompts, investigation tools and behavior are unchanged.
+
 ## Coach’s insight in Analytics
 
 Click **Coach’s insight** at the top of Analytics to open the insight screen for

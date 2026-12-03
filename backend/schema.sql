@@ -361,53 +361,51 @@ CREATE TABLE IF NOT EXISTS analytics_context_outlook (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (username,time_class,time_control_raw)
 );
-CREATE TABLE IF NOT EXISTS analytics_phase (
+-- Phase performance: one row per category, with mergeable accuracy totals.
+CREATE TABLE IF NOT EXISTS analytics_opening (
     username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
     time_class TEXT NOT NULL,
     time_control_raw TEXT NOT NULL,
-    opening_errors BIGINT NOT NULL CHECK (opening_errors>=0),
-    opening_moves BIGINT NOT NULL CHECK (opening_moves>=opening_errors),
-    middlegame_errors BIGINT NOT NULL CHECK (middlegame_errors>=0),
-    middlegame_moves BIGINT NOT NULL CHECK (middlegame_moves>=middlegame_errors),
-    endgame_errors BIGINT NOT NULL CHECK (endgame_errors>=0),
-    endgame_moves BIGINT NOT NULL CHECK (endgame_moves>=endgame_errors),
+    weighted_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (weighted_accuracy_sum>=0 AND weighted_accuracy_sum<'Infinity'::float8),
+    weight_sum DOUBLE PRECISION NOT NULL CHECK (weight_sum>0 AND weight_sum<'Infinity'::float8),
+    inverse_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (inverse_accuracy_sum>0 AND inverse_accuracy_sum<'Infinity'::float8),
+    move_count BIGINT NOT NULL CHECK (move_count>0),
+    error_count BIGINT NOT NULL CHECK (error_count BETWEEN 0 AND move_count),
+    game_count BIGINT NOT NULL CHECK (game_count BETWEEN 1 AND move_count),
     calculation_version INTEGER NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
+    opening_family TEXT NOT NULL CHECK (length(btrim(opening_family))>0),
+    PRIMARY KEY (username,time_class,time_control_raw,opening_family)
 );
-CREATE TABLE IF NOT EXISTS analytics_sharpness (
+CREATE TABLE IF NOT EXISTS analytics_middlegame (
     username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
     time_class TEXT NOT NULL,
     time_control_raw TEXT NOT NULL,
-    forgiving_errors BIGINT NOT NULL CHECK (forgiving_errors>=0),
-    forgiving_moves BIGINT NOT NULL CHECK (forgiving_moves>=forgiving_errors),
-    flexible_errors BIGINT NOT NULL CHECK (flexible_errors>=0),
-    flexible_moves BIGINT NOT NULL CHECK (flexible_moves>=flexible_errors),
-    selective_errors BIGINT NOT NULL CHECK (selective_errors>=0),
-    selective_moves BIGINT NOT NULL CHECK (selective_moves>=selective_errors),
-    demanding_errors BIGINT NOT NULL CHECK (demanding_errors>=0),
-    demanding_moves BIGINT NOT NULL CHECK (demanding_moves>=demanding_errors),
-    critical_errors BIGINT NOT NULL CHECK (critical_errors>=0),
-    critical_moves BIGINT NOT NULL CHECK (critical_moves>=critical_errors),
+    weighted_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (weighted_accuracy_sum>=0 AND weighted_accuracy_sum<'Infinity'::float8),
+    weight_sum DOUBLE PRECISION NOT NULL CHECK (weight_sum>0 AND weight_sum<'Infinity'::float8),
+    inverse_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (inverse_accuracy_sum>0 AND inverse_accuracy_sum<'Infinity'::float8),
+    move_count BIGINT NOT NULL CHECK (move_count>0),
+    error_count BIGINT NOT NULL CHECK (error_count BETWEEN 0 AND move_count),
+    game_count BIGINT NOT NULL CHECK (game_count BETWEEN 1 AND move_count),
     calculation_version INTEGER NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
+    category_type TEXT NOT NULL CHECK (category_type IN ('pillar','subconcept')),
+    category_id TEXT NOT NULL CHECK (length(btrim(category_id))>0),
+    PRIMARY KEY (username,time_class,time_control_raw,category_type,category_id)
 );
-CREATE TABLE IF NOT EXISTS analytics_outlook (
+CREATE TABLE IF NOT EXISTS analytics_endgame (
     username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
     time_class TEXT NOT NULL,
     time_control_raw TEXT NOT NULL,
-    losing_errors BIGINT NOT NULL CHECK (losing_errors>=0),
-    losing_moves BIGINT NOT NULL CHECK (losing_moves>=losing_errors),
-    worse_errors BIGINT NOT NULL CHECK (worse_errors>=0),
-    worse_moves BIGINT NOT NULL CHECK (worse_moves>=worse_errors),
-    equal_errors BIGINT NOT NULL CHECK (equal_errors>=0),
-    equal_moves BIGINT NOT NULL CHECK (equal_moves>=equal_errors),
-    better_errors BIGINT NOT NULL CHECK (better_errors>=0),
-    better_moves BIGINT NOT NULL CHECK (better_moves>=better_errors),
-    winning_errors BIGINT NOT NULL CHECK (winning_errors>=0),
-    winning_moves BIGINT NOT NULL CHECK (winning_moves>=winning_errors),
+    weighted_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (weighted_accuracy_sum>=0 AND weighted_accuracy_sum<'Infinity'::float8),
+    weight_sum DOUBLE PRECISION NOT NULL CHECK (weight_sum>0 AND weight_sum<'Infinity'::float8),
+    inverse_accuracy_sum DOUBLE PRECISION NOT NULL CHECK (inverse_accuracy_sum>0 AND inverse_accuracy_sum<'Infinity'::float8),
+    move_count BIGINT NOT NULL CHECK (move_count>0),
+    error_count BIGINT NOT NULL CHECK (error_count BETWEEN 0 AND move_count),
+    game_count BIGINT NOT NULL CHECK (game_count BETWEEN 1 AND move_count),
     calculation_version INTEGER NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
+    endgame_type TEXT NOT NULL CHECK (endgame_type IN ('pawn','single_rook','double_rook','bishop','knight','queen','mixed_material')),
+    position_outlook TEXT NOT NULL CHECK (position_outlook IN ('Losing','Worse','Equal','Better','Winning')),
+    PRIMARY KEY (username,time_class,time_control_raw,endgame_type,position_outlook)
 );

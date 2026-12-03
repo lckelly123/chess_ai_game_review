@@ -2,9 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowRight, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { api, timeControl } from './types';
-import { analyticsUpdatedEvent, combineAnalytics, contexts, groupedOutlook, motifs, phases, pieces,
-  outlooks, ratePoints, refreshAnalytics, sharpness } from './analyticsData';
-import type { AnalyticsData, AnalyticsSummary } from './analyticsData';
+import { analyticsUpdatedEvent, combineAnalytics, contexts, groupedOutlook, motifs, pieces, refreshAnalytics } from './analyticsData';
+import type { AnalyticsData, AnalyticsSummary, Pillar } from './analyticsData';
+import PerformanceData from './PerformanceData';
 import InsightLauncher from './InsightLauncher';
 import { analyticsHref } from './insightsData';
 import './analytics.css';
@@ -99,11 +99,8 @@ function Section({title, description, children}: {title: string; description: st
   return <section className="analytics-section" aria-label={title}><div className="analytics-section-heading"><h2>{title}</h2><p>{description}</p></div>{children}</section>;
 }
 
-function Graphs({data}: {data: AnalyticsSummary}) {
+function Graphs({data, pillars}: {data: AnalyticsSummary; pillars: Pillar[]}) {
   const count = contexts.map(label => ({label, values: [data.decision_context[`${label.toLowerCase()}_count`] ?? 0]}));
-  const rates = (name: 'phase' | 'sharpness' | 'outlook', categories: readonly string[]) => ratePoints(data[name], categories).map(point => ({
-    label: point.label, values: [point.rate], detail: `${number(point.errors)} errors / ${number(point.moves)} moves`,
-  }));
   return <>
     <Section title="Tactical" description="Coach-reviewed errors">
       <Chart title="Tactical error distribution" series={['Tactical missed', 'Tactical allowed']}
@@ -116,12 +113,8 @@ function Graphs({data}: {data: AnalyticsSummary}) {
       <Chart title="Decision context × position outlook" series={[...contexts]} rows={groupedOutlook(data.context_outlook.counts)}
         note="Losing includes Worse; Winning includes Better. Outlook is measured before your move."/>
     </Section>
-    <Section title="Game Stats" description="All reliably graded player moves">
-      <p className="analytics-explanation">Error rate = inaccuracies, mistakes, and blunders ÷ graded moves. Uncertain grades are excluded; — means no eligible moves.</p>
-      <div className="analytics-pair"><Chart title="Error rate by game phase" rows={rates('phase', phases)} series={['Error rate']} percent/>
-        <Chart title="Error rate by position sharpness" rows={rates('sharpness', sharpness)} series={['Error rate']} percent note="Positions without a sharpness classification are excluded."/></div>
-      <Chart title="Error rate by position outlook" rows={rates('outlook', outlooks)} series={['Error rate']} percent
-        note="From your perspective, before the move: Losing < −3; Worse −3 to < −0.5; Equal −0.5 to +0.5; Better > +0.5 to +3; Winning > +3 pawns. Forced mates are Losing or Winning."/>
+    <Section title="Performance Data" description="Accuracy across the three phases">
+      <PerformanceData data={data} pillars={pillars}/>
     </Section>
   </>;
 }
@@ -166,7 +159,7 @@ export default function Analytics({username, profilesLoading, profileError, onRe
   const effectiveControl = control === 'all' || controls.includes(control) ? control : 'all';
   const summary = useMemo(() => combineAnalytics(available.filter(row => (effectiveSpeed === 'all' || row.time_class === effectiveSpeed)
     && (effectiveControl === 'all' || row.time_control_raw === effectiveControl))), [data, effectiveSpeed, effectiveControl]);
-  const graded = phases.reduce((sum, phase) => sum + (summary.phase[`${phase.toLowerCase()}_moves`] ?? 0), 0);
+  const graded = summary.coverage.graded_move_count;
   const insightScope = {username, time_class: effectiveSpeed === 'all' ? null : effectiveSpeed,
     time_control: effectiveControl === 'all' ? null : effectiveControl};
   function changeFilters(nextSpeed: string, nextControl: string) {
@@ -191,7 +184,7 @@ export default function Analytics({username, profilesLoading, profileError, onRe
           <label>Time control<select aria-label="Time control" value={effectiveControl} onChange={event => changeFilters(effectiveSpeed, event.target.value)}><option value="all">All controls</option>{controls.map(value => <option key={value} value={value}>{value ? timeControl(value) : 'Unknown'}</option>)}</select></label>
         </div><p role="status" aria-live="polite">{number(graded)} graded moves{data.updated_at && <span>Updated {new Date(data.updated_at).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}</span>}</p></div>
         {!graded && <div className="analytics-empty"><p>No graded moves for this selection yet. Analyze a game to fill these graphs.</p><a className="back-link" href="#games">Go to your games <ArrowRight size={15}/></a></div>}
-        <Graphs data={summary}/>
+        <Graphs data={summary} pillars={data.pillars}/>
       </>}
   </div>;
 }

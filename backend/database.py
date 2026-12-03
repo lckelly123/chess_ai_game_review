@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from .analysis_storage import engine_columns, engine_result, derived_columns, orient_evidence
 from .ingestion import import_records, game_api
 from .chess_games import parse_game, replay
-from .opening_classification import OPENING_MIGRATION, classify_opening
+from .opening_classification import OPENING_MIGRATION, classify_opening, opening_family
 from .endgame_classification import ENDGAME_MIGRATION, classify_endgame
 from .coach.context import COACH_CONTRACT_VERSION, context_key
 from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLICY
@@ -70,10 +70,14 @@ class Database:
             self._upgrade_opening_names(db)
             self._upgrade_endgame_types(db)
             self._upgrade_move_quality(db)
-            migration = "dashboard_analytics_v1"
+            migration = "dashboard_performance_v2"
             if not db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (migration,)).fetchone():
+                for game in db.execute("SELECT game_id,opening_name FROM games").fetchall():
+                    db.execute("UPDATE games SET opening_family=%s WHERE game_id=%s",
+                               (opening_family(game["opening_name"]), game["game_id"]))
                 for profile in db.execute("SELECT username FROM profiles ORDER BY username").fetchall():
                     refresh_player(db, profile["username"])
+                db.execute("DROP TABLE IF EXISTS analytics_phase,analytics_sharpness,analytics_outlook")
                 db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (migration,))
 
     @staticmethod
@@ -431,6 +435,7 @@ class Database:
             computed = build_statistics(replay(game["raw_pgn"]), reviews, final)
             update(db, "games", {"white_accuracy": computed["accuracy"]["white"], "black_accuracy": computed["accuracy"]["black"],
                                   "statistics_version": STATISTICS_VERSION}, "game_id=%s", [game_id])
+            refresh_games(db, [game_id])
             return True
 
     def save_game_coach_progress(self, game_id, color, fingerprint, completed):
@@ -492,10 +497,13 @@ class Database:
             if (not game or game["analysis_revision"] != move["analysis_revision"]
                     or game["pgn_hash"] != move["engine_pgn_hash"]):
                 return False
-            return update(db, "game_moves", fields,
+            changed = update(db, "game_moves", fields,
                 "move_id=%s AND fen_before=%s AND concept_status='running' AND position_concepts IS NULL "
                 "AND engine_status='completed' AND engine_analyzed_at IS NOT DISTINCT FROM %s",
                 [move["move_id"], move["fen_before"], move["engine_analyzed_at"]]).rowcount > 0
+            if changed and "position_concepts" in fields:
+                refresh_games(db, [move["game_id"]])
+            return changed
 
     def save_concept_classification(self, move, result):
         output = ConceptOutput.model_validate({"concepts": result["concepts"]})
