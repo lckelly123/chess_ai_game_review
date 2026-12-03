@@ -262,8 +262,10 @@ def test_snapshot_keeps_legacy_datasets_and_survives_source_edits(test_db_url):
     for legacy, current in zip(data['analytics'], dashboard):
         assert set(legacy) == {'time_class', 'time_control_raw', 'tactical', 'decision_context',
                                'piece_comparison', 'context_outlook', 'phase', 'sharpness', 'outlook'}
-        for key in ('tactical', 'decision_context', 'piece_comparison', 'context_outlook'):
-            assert legacy[key] == current[key]
+        assert legacy['time_class'] == current['time_class']
+        assert legacy['time_control_raw'] == current['time_control_raw']
+        assert legacy['decision_context']['improve_count'] == 2
+        assert set(current) == {'time_class', 'time_control_raw', 'opening', 'middlegame', 'endgame', 'coverage'}
         assert legacy['phase']['opening_moves'] == legacy['phase']['opening_errors'] == 2
         assert sum(value for key, value in legacy['sharpness'].items() if key.endswith('_moves')) == 2
         assert legacy['outlook']['better_moves'] == 2

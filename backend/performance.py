@@ -1,6 +1,5 @@
 """Phase performance from complete saved timelines; no engine or model requests.
 
-The legacy analytics projection used by the coach remains in analytics.py.
 Each move keeps its original game's volatility weight before category filtering.
 """
 

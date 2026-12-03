@@ -45,7 +45,7 @@ export default function PerformanceData({data, pillars}: {data: AnalyticsSummary
     <p className="analytics-explanation">Accuracy uses the same calculation as your game reviews. Only fully evaluated games contribute. Errors include inaccuracies, mistakes, and blunders.</p>
     <section className="performance-phase" aria-labelledby="opening-performance-title">
       <div className="performance-phase-heading"><BookOpen size={20} aria-hidden="true"/><div>
-        <h3 id="opening-performance-title">Opening</h3><p>Accuracy by opening family</p>
+        <h2 id="opening-performance-title">Opening</h2><p>Accuracy by opening family</p>
       </div></div>
       {openings.length ? <div className="performance-opening-list">{openings.map(row => <div key={row.opening_family}>
         <AccuracyBar label={row.opening_family} row={row}/><p className="performance-sample">{sample(row)}</p>
@@ -56,7 +56,7 @@ export default function PerformanceData({data, pillars}: {data: AnalyticsSummary
 
     <section className="performance-phase" aria-labelledby="middlegame-performance-title">
       <div className="performance-phase-heading"><BrainCircuit size={20} aria-hidden="true"/><div>
-        <h3 id="middlegame-performance-title">Middlegame</h3><p>Accuracy by foundational pillar</p>
+        <h2 id="middlegame-performance-title">Middlegame</h2><p>Accuracy by foundational pillar</p>
       </div></div>
       <div className="performance-pillars">{pillars.map(pillar => {
         const row = middle('pillar', pillar.id), accuracy = performanceAccuracy(row);
@@ -83,7 +83,7 @@ export default function PerformanceData({data, pillars}: {data: AnalyticsSummary
 
     <section className="performance-phase" aria-labelledby="endgame-performance-title">
       <div className="performance-phase-heading"><Flag size={20} aria-hidden="true"/><div>
-        <h3 id="endgame-performance-title">Endgame</h3><p>Accuracy by endgame type and position outlook</p>
+        <h2 id="endgame-performance-title">Endgame</h2><p>Accuracy by endgame type and position outlook</p>
       </div></div>
       <p className="performance-scroll-hint">Scroll to compare all outlooks.</p>
       <div className="analytics-table-scroll performance-heatmap" tabIndex={0} role="region" aria-label="Endgame accuracy heatmap">

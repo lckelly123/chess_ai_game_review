@@ -3,7 +3,8 @@
 import chess
 from langsmith import traceable
 
-from ..analytics import ERRORS, GRADED, aggregate_moves, position_outlook, preferred_piece
+from ..analytics import ERRORS, GRADED, position_outlook
+from .aggregation import aggregate_moves, preferred_piece
 from ..coach.classification import CLASSIFICATION_VERSION
 from .contracts import SearchFilters
 
@@ -11,7 +12,7 @@ DEFINITIONS = {
     "tactical": "Counts of classified errors by missed/allowed tactic and motif.",
     "decision_context": "Counts of positional errors by Attack, Defend, Improve, Convert; not all decision opportunities.",
     "piece_comparison": "Positional-error counts: rows are played pieces; columns are pieces in the engine's top-ranked move.",
-    "context_outlook": "Positional-error counts by objective and pre-move outlook. The UI groups Worse with Losing, Better with Winning.",
+    "context_outlook": "Positional-error counts by objective and pre-move outlook.",
     "phase": "Errors / reliably graded player moves in each phase. Opening, middlegame, endgame are stored board-derived phases.",
     "sharpness": "Errors / graded moves with known sharpness. Sensitivity to gaps among the top five engine evaluations, not human difficulty. Forgiving <=20, Flexible <=40, Selective <=60, Demanding <=80, Critical >80 on the 0–100 scale.",
     "outlook": "Errors / graded moves with reliable pre-move outlook. Player-relative CP: Losing <-300, Worse -300 to <-50, Equal -50 to 50, Better >50 to 300, Winning >300. Forced mates map to Losing/Winning.",

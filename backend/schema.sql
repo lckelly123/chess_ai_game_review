@@ -313,54 +313,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS multi_game_request ON multi_game_analysis(user
 
 INSERT INTO schema_migrations(name) VALUES ('analytics_relational_v1') ON CONFLICT DO NOTHING;
 
--- Dashboard summaries: one row per player and time control, rebuilt atomically
--- from game_moves. These are replaceable summaries, never engine/model inputs.
-CREATE TABLE IF NOT EXISTS analytics_tactical (
-    username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
-    time_class TEXT NOT NULL,
-    time_control_raw TEXT NOT NULL,
-    hanging_piece_missed BIGINT NOT NULL CHECK (hanging_piece_missed>=0),
-    hanging_piece_allowed BIGINT NOT NULL CHECK (hanging_piece_allowed>=0),
-    fork_missed BIGINT NOT NULL CHECK (fork_missed>=0),
-    fork_allowed BIGINT NOT NULL CHECK (fork_allowed>=0),
-    pin_skewer_missed BIGINT NOT NULL CHECK (pin_skewer_missed>=0),
-    pin_skewer_allowed BIGINT NOT NULL CHECK (pin_skewer_allowed>=0),
-    discovered_attack_missed BIGINT NOT NULL CHECK (discovered_attack_missed>=0),
-    discovered_attack_allowed BIGINT NOT NULL CHECK (discovered_attack_allowed>=0),
-    calculation_version INTEGER NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
-);
-CREATE TABLE IF NOT EXISTS analytics_decision_context (
-    username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
-    time_class TEXT NOT NULL,
-    time_control_raw TEXT NOT NULL,
-    attack_count BIGINT NOT NULL CHECK (attack_count>=0),
-    defend_count BIGINT NOT NULL CHECK (defend_count>=0),
-    improve_count BIGINT NOT NULL CHECK (improve_count>=0),
-    convert_count BIGINT NOT NULL CHECK (convert_count>=0),
-    calculation_version INTEGER NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
-);
-CREATE TABLE IF NOT EXISTS analytics_piece_comparison (
-    username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
-    time_class TEXT NOT NULL,
-    time_control_raw TEXT NOT NULL,
-    counts JSONB NOT NULL CHECK (jsonb_typeof(counts)='object'),
-    calculation_version INTEGER NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
-);
-CREATE TABLE IF NOT EXISTS analytics_context_outlook (
-    username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,
-    time_class TEXT NOT NULL,
-    time_control_raw TEXT NOT NULL,
-    counts JSONB NOT NULL CHECK (jsonb_typeof(counts)='object'),
-    calculation_version INTEGER NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (username,time_class,time_control_raw)
-);
 -- Phase performance: one row per category, with mergeable accuracy totals.
 CREATE TABLE IF NOT EXISTS analytics_opening (
     username TEXT NOT NULL REFERENCES profiles(username) ON DELETE CASCADE,

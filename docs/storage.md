@@ -49,17 +49,12 @@ practice concealment. Middlegames continue to show saved LLM position concepts.
 
 ## Dashboard summaries
 
-The Analytics tab reads seven persisted tables. The first four retain one row
-per `(username, time_class, time_control_raw)`. The three performance tables add
-one row per category within that scope. All rows have `calculation_version` and
+The Analytics tab reads three persisted phase-performance tables, with one row
+per category within `(username, time_class, time_control_raw)`. All rows have `calculation_version` and
 `updated_at`. Source decisions remain in `game_moves`; summaries are replaceable.
 
 | Table | Stored measures / grouping |
 | --- | --- |
-| `analytics_tactical` | Eight counts: four motifs × missed/allowed |
-| `analytics_decision_context` | Attack, Defend, Improve, Convert counts |
-| `analytics_piece_comparison` | Actual piece → engine-preferred piece → positional-error count |
-| `analytics_context_outlook` | Five outlooks → four contexts → positional-error count |
 | `analytics_opening` | Accuracy totals and counts per `opening_family`, using only opening decisions |
 | `analytics_middlegame` | Accuracy totals and counts per `category_type` (pillar/subconcept) and `category_id` |
 | `analytics_endgame` | Accuracy totals and counts per `endgame_type` × `position_outlook` |
@@ -78,11 +73,10 @@ request is made to rebuild these summaries.
 
 Performance uses the same accuracy-eligible moves as whole-game accuracy,
 independently of categorical move grades. Error counts include only Inaccuracy,
-Mistake and Blunder among those moves. The four existing classification charts
-retain their original reliable-grade and coach-classification eligibility rules.
-The coach's seven-dataset projection, prompts, tools and saved reports are
-unchanged: its phase/sharpness/outlook datasets are still computed directly from
-source decisions in memory and do not read the retired summary tables.
+Mistake and Blunder among those moves. The older Tactical and Positional
+dashboard sections are removed. The coach's seven-dataset projection, prompts,
+tools and saved reports are unchanged: `backend/insights/aggregation.py` computes
+its datasets directly from source decisions in memory, without dashboard tables.
 
 Opening families use the pinned opening name's text before its first colon.
 Imports populate `games.opening_family`; unmatched/custom-start games remain
@@ -106,21 +100,22 @@ is preserved; this finer dashboard grouping does not modify coaching or replay.
 Outlook uses the exact pre-move rank-one evaluation, converted from stored White
 perspective to the player/mover: Losing below −300 cp, Worse from −300 to below
 −50, Equal from −50 through +50, Better above +50 through +300, Winning above
-+300. Forced mates map to Winning or Losing. The heatmap displays all five;
-the existing positional chart still combines Worse with Losing and Better with
-Winning.
++300. Forced mates map to Winning or Losing. The endgame heatmap displays all five.
 
 Selected time controls sum accuracy accumulators before calculating the score.
 Distinct-game counts are additive across disjoint time controls for the same
 category, never across overlapping categories. Overall coverage is counted from
 source decisions and returned per time control, rather than summing pillar rows.
+Unanalyzed or partially analyzed controls remain available through source coverage
+even when they have no performance rows; they do not need placeholder summary rows.
 Absent performance rows display “No data”, never zero accuracy. Numeric cell
 labels, keyboard-operable cell details and expandable data tables expose samples,
 errors and distinct games.
 
-The transactional `dashboard_performance_v2` startup migration populates opening
-families, rebuilds all player summaries and drops `analytics_phase`,
-`analytics_sharpness`, and `analytics_outlook`. It preserves games, moves,
+The transactional `dashboard_performance_v3` startup migration populates opening
+families, rebuilds the three phase summaries and drops `analytics_tactical`,
+`analytics_decision_context`, `analytics_piece_comparison`, `analytics_context_outlook`,
+`analytics_phase`, `analytics_sharpness`, and `analytics_outlook`. It preserves games, moves,
 engine evidence, concepts, coaching and practice history. Imports, saved engine
 results, saved final game statistics, successful concept classifications,
 game-linked coach saves, and resets rebuild affected players. Per-player advisory
@@ -167,7 +162,7 @@ All schema columns exist from the start. Import creates source rows; engine and 
 
 ## Coaching
 
-One current successful response belongs to each recorded move. `coach_output_raw` is the unmodified returned JSON text; queryable fields are populated after validation. The model category and subcategory populate `coach_error_category` and `coach_error_subcategory` directly. Positional errors use `positional` with Attack, Defend, Improve, or Convert; tactical errors retain their motif subcategories. Piece metadata remains separate. The one-time `coach_positional_objectives_v1` migration renames saved `other` errors to `positional`, moves their saved decision context into the subcategory, and removes `coach_decision_context`. Missing historical objectives stay null; raw responses and review history are preserved. Analytics counts positional decision contexts using these saved objectives.
+One current successful response belongs to each recorded move. `coach_output_raw` is the unmodified returned JSON text; queryable fields are populated after validation. The model category and subcategory populate `coach_error_category` and `coach_error_subcategory` directly. Positional errors use `positional` with Attack, Defend, Improve, or Convert; tactical errors retain their motif subcategories. Piece metadata remains separate. The one-time `coach_positional_objectives_v1` migration renames saved `other` errors to `positional`, moves their saved decision context into the subcategory, and removes `coach_decision_context`. Missing historical objectives stay null; raw responses and review history are preserved. Coach investigations count positional decision contexts using these saved objectives.
 
 The metadata retains model, response ID, usage, generation time, contract/classification/sharpness versions, prior-move context and the engine evidence identity. A failed or stale generation cannot erase or replace successful coaching. Game-linked reads do not borrow standalone responses from another context.
 

@@ -1,15 +1,11 @@
 import { api } from './types.ts';
 
-export const motifs = ['hanging_piece', 'fork', 'pin_skewer', 'discovered_attack'] as const;
-export const contexts = ['Attack', 'Defend', 'Improve', 'Convert'] as const;
-export const pieces = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'] as const;
 export const outlooks = ['Losing', 'Worse', 'Equal', 'Better', 'Winning'] as const;
 export const endgameTypes = [
   ['pawn', 'King & pawn'], ['single_rook', 'Single rook'], ['double_rook', 'Double rook'],
   ['bishop', 'Bishop'], ['knight', 'Knight'], ['queen', 'Queen'], ['mixed_material', 'Mixed material'],
 ] as const;
 export const outlookLabels = ['Decisively losing', 'Slightly worse', 'Equal', 'Slightly better', 'Decisively winning'] as const;
-type Counts = Record<string, number>;
 export type AccuracyTotals = {
   weighted_accuracy_sum: number; weight_sum: number; inverse_accuracy_sum: number;
   move_count: number; error_count: number; game_count: number;
@@ -21,9 +17,6 @@ export type Pillar = {id: string; label: string; concepts: {id: string; label: s
 type Coverage = {move_count: number; game_count: number; graded_move_count: number;
   middlegame_move_count: number; classified_middlegame_count: number};
 export type AnalyticsSummary = {
-  tactical: Counts; decision_context: Counts;
-  piece_comparison: { counts: Record<string, Counts> };
-  context_outlook: { counts: Record<string, Counts> };
   opening: OpeningPerformance[]; middlegame: MiddlegamePerformance[]; endgame: EndgamePerformance[];
   coverage: Coverage;
 };
@@ -35,23 +28,13 @@ export type AnalyticsData = {
 };
 
 export function emptySummary(): AnalyticsSummary {
-  return { tactical: {}, decision_context: {}, opening: [], middlegame: [], endgame: [],
-    coverage: {move_count: 0, game_count: 0, graded_move_count: 0, middlegame_move_count: 0, classified_middlegame_count: 0},
-    piece_comparison: {counts: Object.fromEntries(pieces.map(piece => [piece, Object.fromEntries(pieces.map(other => [other, 0]))]))},
-    context_outlook: {counts: Object.fromEntries(outlooks.map(outlook => [outlook, Object.fromEntries(contexts.map(context => [context, 0]))]))} };
+  return { opening: [], middlegame: [], endgame: [],
+    coverage: {move_count: 0, game_count: 0, graded_move_count: 0, middlegame_move_count: 0, classified_middlegame_count: 0} };
 }
 
 export function combineAnalytics(rows: TimeControlSummary[]): AnalyticsSummary {
   const result = emptySummary();
   for (const row of rows) {
-    for (const name of ['tactical', 'decision_context'] as const) {
-      for (const [key, value] of Object.entries(row[name])) result[name][key] = (result[name][key] ?? 0) + value;
-    }
-    for (const name of ['piece_comparison', 'context_outlook'] as const) {
-      for (const [outer, inner] of Object.entries(row[name].counts)) {
-        for (const [key, value] of Object.entries(inner)) result[name].counts[outer][key] += value;
-      }
-    }
     for (const key of Object.keys(result.coverage) as (keyof Coverage)[]) result.coverage[key] += row.coverage[key];
   }
   // A game's exact time control is unique: game counts are additive across
@@ -77,12 +60,6 @@ function combinePerformance<T extends AccuracyTotals>(rows: T[], identify: (row:
 export function performanceAccuracy(row?: AccuracyTotals): number | null {
   if (!row?.move_count || row.weight_sum <= 0 || row.inverse_accuracy_sum <= 0) return null;
   return (row.weighted_accuracy_sum / row.weight_sum + row.move_count / row.inverse_accuracy_sum) / 2;
-}
-
-export function groupedOutlook(counts: Record<string, Counts>) {
-  return [['Losing', ['Losing', 'Worse']], ['Equal', ['Equal']], ['Winning', ['Better', 'Winning']]]
-    .map(([label, members]) => ({ label: label as string,
-      values: contexts.map(context => (members as string[]).reduce((sum, outlook) => sum + (counts[outlook]?.[context] ?? 0), 0)) }));
 }
 
 export const analyticsUpdatedEvent = 'chess-analytics-updated';

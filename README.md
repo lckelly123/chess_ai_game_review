@@ -148,10 +148,10 @@ All engine evidence now lives once per recorded move in `game_moves`; `analysis_
 
 ## Performance Data in Analytics
 
-The third Analytics section contains opening-family accuracy bars, six expandable
+Analytics contains only the three phase views: opening-family accuracy bars, six expandable
 middlegame pillars and their 23 subconcepts, and an endgame material/outlook
 heatmap. Every statistic retains contributing moves, errors, and distinct games.
-The existing Tactical and Positional sections are preserved.
+The older Tactical and Positional dashboard sections and their summary tables are removed.
 
 Performance reuses the exact whole-game accuracy formula, including original
 game volatility weights and the harmonic component. Only complete saved engine
@@ -159,8 +159,9 @@ timelines contribute; middlegame categories additionally require saved concept
 labels. Speed and exact time-control filters merge the underlying accumulators,
 not displayed percentages. Missing samples remain distinct from low accuracy.
 
-Startup migrates the old phase/sharpness/outlook summary tables to
-`analytics_opening`, `analytics_middlegame`, and `analytics_endgame`, backfilling
+Startup retains only `analytics_opening`, `analytics_middlegame`, and
+`analytics_endgame`, dropping the retired tactical, decision-context, piece-comparison,
+context/outlook, and old phase/sharpness/outlook summaries. It backfills these three tables
 from saved evidence without engine or model calls. Final game evaluations and
 new concept classifications refresh the summaries automatically. Games, reviews
 and practice history are retained. See [the storage contract](docs/storage.md#dashboard-summaries).
