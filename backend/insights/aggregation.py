@@ -1,4 +1,4 @@
-"""In-memory datasets for coach investigations, independent of dashboard tables."""
+"""Retired seven-dataset projection retained for historical regression checks."""
 
 import chess
 
@@ -43,7 +43,7 @@ def preferred_piece(move):
 
 
 def aggregate_moves(moves):
-    """Legacy seven-dataset projection, retained unchanged for coach investigations."""
+    """Legacy projection; current coach investigations use phase performance."""
     groups = {}
     for move in moves:
         key = (move["time_class"], move["time_control_raw"])

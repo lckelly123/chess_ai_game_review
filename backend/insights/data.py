@@ -4,19 +4,22 @@ import chess
 from langsmith import traceable
 
 from ..analytics import ERRORS, GRADED, position_outlook
-from .aggregation import aggregate_moves, preferred_piece
-from ..coach.classification import CLASSIFICATION_VERSION
+from ..game_statistics import accuracy_from_totals
+from ..performance import (DIMENSIONS, PERFORMANCE_TABLES, PILLARS, aggregate_decisions,
+                           performance_categories, performance_decisions)
 from .contracts import SearchFilters
 
+CONTRACT_VERSION = 1
+
 DEFINITIONS = {
-    "tactical": "Counts of classified errors by missed/allowed tactic and motif.",
-    "decision_context": "Counts of positional errors by Attack, Defend, Improve, Convert; not all decision opportunities.",
-    "piece_comparison": "Positional-error counts: rows are played pieces; columns are pieces in the engine's top-ranked move.",
-    "context_outlook": "Positional-error counts by objective and pre-move outlook.",
-    "phase": "Errors / reliably graded player moves in each phase. Opening, middlegame, endgame are stored board-derived phases.",
-    "sharpness": "Errors / graded moves with known sharpness. Sensitivity to gaps among the top five engine evaluations, not human difficulty. Forgiving <=20, Flexible <=40, Selective <=60, Demanding <=80, Critical >80 on the 0–100 scale.",
-    "outlook": "Errors / graded moves with reliable pre-move outlook. Player-relative CP: Losing <-300, Worse -300 to <-50, Equal -50 to 50, Better >50 to 300, Winning >300. Forced mates map to Losing/Winning.",
-    "eligibility": "Errors pool Inaccuracy, Mistake, Blunder; other reliably graded moves supply rate denominators. Uncertain, incomplete, and stale-PGN evidence is excluded. Missing sharpness/outlook is excluded only from its corresponding rate.",
+    "opening": "Accuracy by opening family, using opening decisions only. Unclassified opening means no known family.",
+    "middlegame": "Accuracy by pillar and concept, using labeled middlegame decisions. Labels describe positional demands, not error causes. Categories overlap; never sum concept rows to calculate a pillar or overall coverage.",
+    "endgame": "Accuracy by pre-move material and player-relative outlook. Single/double rook uses the largest rook count on either side; other combinations are mixed_material. These are dashboard material categories, not replay endgame labels.",
+    "accuracy": "0–100 game-accuracy metric, not percent correct. Uses original full-game volatility weights and a harmonic component. Selected time controls merge accumulators before calculating accuracy. Missing rows mean no data, not zero accuracy.",
+    "counts": "move_count counts contributing decisions; error_count counts Inaccuracy/Mistake/Blunder among them; game_count counts distinct contributing games. Counts across overlapping categories are not independent evidence.",
+    "outlook": "Pre-move player-relative CP: Losing <-300, Worse -300 to <-50, Equal -50 to 50, Better >50 to 300, Winning >300. Forced mates map to Losing/Winning. Available in statistics and records, not as a search filter.",
+    "eligibility": "Performance requires complete, exact, current-PGN timelines including both players and the final board. Search uses only reliably graded player decisions from those timelines. Accuracy may include uncertain/ungraded decisions; coverage reports that gap. Middlegames without concept labels have no category row but graded decisions remain searchable without a category filter.",
+    "error": "yes selects Inaccuracy/Mistake/Blunder; no selects Best/Excellent/Good; either includes both. Uncertain/ungraded decisions are never search results. A successful grade establishes move quality, not why the move worked.",
     "scores": "All search-result evaluations are from the analyzed player's perspective. cp and signed mate distances are distinct; positive favors the player. Unreliable/bounded scores are null. Top moves retain engine rank order. Coaching candidates are a separate saved list.",
 }
 
@@ -28,18 +31,11 @@ def eligible(row):
 
 def reviewed(record):
     review = record["review"]
-    return bool(review["understand_the_position"] and review["played_move_explanation"])
+    return has_explanations(review["understand_the_position"], review["played_move_explanation"])
 
 
-def classification(row):
-    if row.get("classification_version") in (2, 3, CLASSIFICATION_VERSION):
-        category, subcategory = row.get("coach_error_category"), row.get("coach_error_subcategory")
-        if category in ("tactical_miss", "tactical_allowed") and subcategory in (
-                "hanging_piece", "fork", "pin_skewer", "discovered_attack"):
-            return {"kind": "tactical", "direction": "missed" if category == "tactical_miss" else "allowed", "motif": subcategory}
-        if category == "positional":
-            return {"kind": "positional", "objective": subcategory if subcategory in ("Attack", "Defend", "Improve", "Convert") else None}
-    return {"kind": "unclassified"}
+def has_explanations(position, move):
+    return bool((position or "").strip() and (move or "").strip())
 
 
 def decision(row):
@@ -65,12 +61,17 @@ def decision(row):
     candidates = []
     for candidate in row.get("coach_candidate_moves") or []:
         candidates.append({"san": san(candidate.get("uci")), "explanation": candidate.get("reason")})
+    phase = row["phase_before"]
+    categories = performance_categories(row, position_outlook)
     return {
         "game_id": row["game_id"], "move_number": row["move_number"],
         "player_color": row["color"], "time_class": row["time_class"],
-        "classifications": {"piece_moved": row["piece_moved"], "preferred_piece": preferred_piece(row),
-            "phase": row["phase_before"], "sharpness": row["sharpness_classification"],
-            "outlook": position_outlook(row), "error_classification": classification(row)},
+        "is_error": row["move_quality"] in ERRORS,
+        "categories": {"phase": phase,
+            "opening_family": categories[0][0] if phase == "opening" and categories else None,
+            "middlegame_categories": [key[1] for key in categories] if phase == "middlegame" else [],
+            "endgame_material": categories[0][0] if phase == "endgame" and categories else None,
+            "outlook": position_outlook(row)},
         "review": {"position_overview": row.get("coach_position_overview"),
             "understand_the_position": row.get("coach_position_explanation"),
             "played_move_explanation": row.get("coach_move_explanation"), "candidate_moves": candidates},
@@ -80,48 +81,65 @@ def decision(row):
     }
 
 
+def scoped_statistics(groups):
+    """Merge disjoint controls before calculating accuracy, as the dashboard does."""
+    result = {}
+    totals = ("weighted_accuracy_sum", "weight_sum", "inverse_accuracy_sum",
+              "move_count", "error_count", "game_count")
+    for table in PERFORMANCE_TABLES:
+        merged = {}
+        for _, group in sorted(groups.items()):
+            for row in group[table]:
+                key = tuple(row[name] for name in DIMENSIONS[table])
+                bucket = merged.setdefault(key, dict.fromkeys(totals, 0))
+                for field in totals:
+                    bucket[field] += row[field]
+        result[table] = [dict(zip(DIMENSIONS[table], key), accuracy=accuracy_from_totals(row),
+                             **{field: row[field] for field in ("move_count", "error_count", "game_count")})
+                         for key, row in sorted(merged.items())]
+    return result
+
+
 def make_snapshot(scope, rows, games, prompt):
-    groups = aggregate_moves(rows)
-    records = [decision(row) for row in rows if eligible(row) and row["move_quality"] in ERRORS]
-    return {"scope": scope, "definitions": DEFINITIONS, "prompt": prompt,
-            "analytics": [{"time_class": speed, "time_control_raw": control, **data}
-                          for (speed, control), data in sorted(groups.items())],
+    decisions = list(performance_decisions(rows, scope["username"]))
+    records = [decision(row) for row, _, _ in decisions if eligible(row)]
+    selected = [row for row in rows if row[f'{row["color"]}_username'].lower() == scope["username"]]
+    return {"contract_version": CONTRACT_VERSION, "scope": scope, "definitions": DEFINITIONS, "prompt": prompt,
+            "pillars": PILLARS,
+            "analytics": scoped_statistics(aggregate_decisions(decisions, position_outlook)),
             "records": records, "source_games": games,
             # Display-only labels stay outside model inputs and search results.
             "game_labels": {game["game_id"]: {"opponent": game["black_username"] if game["white_username"].lower() == scope["username"] else game["white_username"],
                 "ended_at": game["ended_at"]} for game in games},
-            "coverage": {"games": len(games), "graded_moves": sum(eligible(row) for row in rows),
-                         "errors": len(records), "reviewed_errors": sum(reviewed(record) for record in records)}}
+            "coverage": {"games": len(games), "graded_moves": sum(eligible(row) for row in selected),
+                "performance_games": len({row["game_id"] for row, _, _ in decisions}),
+                "performance_moves": len(decisions), "searchable_moves": len(records),
+                "ungraded_performance_moves": len(decisions) - len(records),
+                "middlegame_moves": sum(row["phase_before"] == "middlegame" for row, _, _ in decisions),
+                "classified_middlegame_moves": sum(row["phase_before"] == "middlegame" and row.get("position_concepts") is not None
+                                                   for row, _, _ in decisions),
+                "errors": sum(record["is_error"] for record in records),
+                "reviewed_errors": sum(record["is_error"] and reviewed(record) for record in records)}}
 
 
 def matches(record, filters):
-    tags = record["classifications"]
-    for name, field in (("pieces_moved", "piece_moved"), ("preferred_pieces", "preferred_piece"),
-                        ("phases", "phase"), ("sharpness", "sharpness"), ("outlooks", "outlook")):
-        values = getattr(filters, name)
-        if values and tags[field] not in values:
-            return False
-    if not filters.classifications:
-        return True
-    label = tags["error_classification"]
-    for branch in filters.classifications:
-        if label["kind"] != branch.kind:
-            continue
-        if branch.kind == "unclassified":
-            return True
-        if branch.kind == "positional" and (not branch.objectives or label["objective"] in branch.objectives):
-            return True
-        if branch.kind == "tactical" and (not branch.directions or label["direction"] in branch.directions) and (
-                not branch.motifs or label["motif"] in branch.motifs):
-            return True
-    return False
+    if filters.error != "either" and record["is_error"] != (filters.error == "yes"):
+        return False
+    tags = record["categories"]
+    if filters.opening_families:
+        return tags["phase"] == "opening" and tags["opening_family"] in filters.opening_families
+    if filters.middlegame_categories:
+        return tags["phase"] == "middlegame" and bool(set(tags["middlegame_categories"]) & set(filters.middlegame_categories))
+    if filters.endgame_materials:
+        return tags["phase"] == "endgame" and tags["endgame_material"] in filters.endgame_materials
+    return True
 
 
 def search_tool(records):
     # Only filters/results are traced, not the whole frozen corpus on every call.
-    @traceable(name="search_mistakes", run_type="tool")
-    def search_mistakes(**arguments):
+    @traceable(name="search_decisions", run_type="tool")
+    def search_decisions(**arguments):
         filters = SearchFilters.model_validate(arguments)
         results = [record for record in records if matches(record, filters)]
         return {"total_matches": len(results), "results": results}
-    return search_mistakes
+    return search_decisions

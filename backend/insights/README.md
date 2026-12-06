@@ -7,8 +7,11 @@ Opening the screen, navigation, polling, refresh, and history reads do not start
 the same request ID is idempotent; an active run for the same scope is reopened.
 A different active scope for that player returns a conflict. Use one API worker.
 
-The agent receives the raw seven datasets, definitions, and coverage. Its only
-tool is `search_mistakes`. The same model can search repeatedly before returning
+The agent receives opening-family, middlegame pillar/concept, and endgame
+material/outlook performance datasets, the pillar vocabulary, definitions, and coverage.
+Accuracy and counts reuse the dashboard calculation; selected time controls merge
+accumulators before calculating scores. Its only tool is `search_decisions`.
+The same model can search repeatedly before returning
 `tactical_insights` and `positional_insights`. Final evidence references use
 `game_id`, `move_number`, and `player_color`; every cited decision must have been
 returned with saved position and played-move explanations. A recurring finding
@@ -16,26 +19,35 @@ requires at least two distinct decisions. Empty finding arrays are valid.
 
 ## Data and search
 
-One repeatable-read transaction captures the selected games, analytics, and error
+One repeatable-read transaction captures the selected games, analytics, and graded decision
 records in `multi_game_analysis.input_snapshot`. The snapshot is server-side:
 the initial model input contains no individual reviews. Queries search the frozen
 records, preserving consistency while imports and coaching continue. Capturing
 the source game rows under shared locks ensures a concurrent reset either
 invalidates the newly saved run or prevents its creation from stale source data.
 
-All shared filter keys are required arrays, with `[]` meaning unrestricted.
-Values within arrays and classification branches combine with OR; separate
-filters and fields within a branch combine with AND. Tactical branches have
-`directions` and `motifs`; positional branches have `objectives`; an unclassified
-branch has only its `kind`. Unsupported values and fields are rejected.
+The tool requires exactly `opening_families`, `middlegame_categories`,
+`endgame_materials` (arrays) and `error` (`yes`, `no`, `either`). Populate at most
+one category array; values combine with OR. Empty arrays remove category restrictions.
+Categories select only their phase, and pillars include their constituent concepts
+without duplicating decisions. `yes` selects Inaccuracy/Mistake/Blunder; `no`
+selects Best/Excellent/Good; `either` selects both. Unsupported fields, categories,
+and combinations are rejected. Opening family names come from the supplied statistics.
+
+Capture reads both players' complete timelines before selecting the user's moves.
+Search excludes incomplete/stale timelines and uncertain/ungraded decisions. Accuracy
+may include decisions without a reliable grade; coverage records this difference.
+Missing middlegame concepts produce no category row but do not exclude graded
+decisions from unrestricted searches. Run availability uses the same timeline eligibility
+and still requires saved error explanations. No new coaching is generated for successful moves.
 
 Search results contain only `total_matches` and `results`. Each record contains
-game/move/color/time-class metadata, classifications, complete saved review text,
+game/move/color/time-class metadata, `is_error`, phase/category/outlook metadata, complete saved review text,
 and played/top engine evaluations. CP and mate scores remain separate and are
 player-relative. Bounded/unusable scores are null. Engine candidates retain rank
 order and are separate from coaching candidates. No FEN, board, raw PV, severity,
 or internal move IDs are exposed. Missing explanations stay null and cannot
-support citations. No Stockfish work or individual coaching is triggered.
+support citations, including for successful moves. No Stockfish work or individual coaching is triggered.
 
 There are no limit/offset parameters or search-result character caps. A successful
 query returns every match with its complete review text. Conversation history is
@@ -46,7 +58,7 @@ These display labels are outside the model input, tool results, and final report
 
 ## Runtime and storage
 
-`prepare_snapshot → call_model ↔ search_mistakes → validate_report` is one
+`prepare_snapshot → call_model ↔ search_decisions → validate_report` is one
 LangGraph graph. Responses function calls are executed by the application and
 their outputs, original call items, and encrypted reasoning items are carried
 into subsequent requests with `store=false`. Tools stay available until the model
@@ -64,7 +76,10 @@ environment files. LangGraph requires an integer recursion ceiling; the graph
 and app use the platform maximum (`sys.maxsize`) to avoid a practical loop cap.
 
 Version-2 runs reuse `multi_game_analysis`; version-1 reports and endpoints remain
-separate and intact. Snapshots include the exact prompt and a stored prompt hash.
+separate and intact. New snapshots use `contract_version=1` for the phase-performance
+data and four-filter tool contract, alongside the exact prompt and stored prompt hash.
+Old saved reports remain readable; attempting to execute an old/unversioned snapshot
+fails before a model call and asks for a new investigation.
 Progress, aggregate usage, complete search arguments/results, trace identifiers,
 and the final report are durable. Resets remove affected reports and cancel app
 tasks; guarded updates cannot recreate removed runs. Restarted app jobs become

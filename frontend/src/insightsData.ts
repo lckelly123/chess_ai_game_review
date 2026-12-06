@@ -8,7 +8,9 @@ export type InsightReport = { tactical_insights: CoachInsight[]; positional_insi
 export type InsightGameLabel = {opponent: string; ended_at: number};
 export type InsightRun = {
   id: string; username: string; status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted';
-  scope: InsightScope; coverage: { games: number; graded_moves: number; errors: number; reviewed_errors: number };
+  scope: InsightScope; coverage: { games: number; graded_moves: number; errors: number; reviewed_errors: number;
+    performance_games?: number; performance_moves?: number; searchable_moves?: number;
+    ungraded_performance_moves?: number; middlegame_moves?: number; classified_middlegame_moves?: number };
   report: InsightReport | null; progress: {model_calls?: number; search_calls?: number};
   game_labels: Record<string, InsightGameLabel> | null;
   usage: {input_tokens?: number; output_tokens?: number; total_tokens?: number} | null;

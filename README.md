@@ -166,20 +166,23 @@ from saved evidence without engine or model calls. Final game evaluations and
 new concept classifications refresh the summaries automatically. Games, reviews
 and practice history are retained. See [the storage contract](docs/storage.md#dashboard-summaries).
 
-The coach continues using its existing seven datasets independently of the new
-performance summaries; its prompts, investigation tools and behavior are unchanged.
+The coach uses the same phase-performance calculations and category definitions,
+captured with its searchable decisions in a consistent snapshot.
 
 ## Coach’s insight in Analytics
 
 Click **Coach’s insight** at the top of Analytics to open the insight screen for
 the selected player and time controls, then choose **Run analysis** to start.
 Opening the screen shows saved responses without generating anything.
-The agent starts with the seven statistical datasets,
-searches saved error reviews as needed, and produces tactical and positional
+The agent starts with opening, middlegame, and endgame performance statistics,
+searches saved decisions by opening family, pillar/concept, or endgame material,
+and filters errors with `yes`, `no`, or `either`. It produces tactical and positional
 findings with references to specific game moves. A dedicated screen shows
 progress, the completed report, supporting examples, saved history, and a
 LangSmith trace link when tracing is enabled. Reloading or leaving the screen
 does not start another generation. No new engine or individual review work runs.
+Only complete saved timelines contribute; successful decisions without explanations
+can be retrieved but cannot supply explanatory citations. Existing reports remain readable.
 
 The independent **analytics_coach** graph is available in LangSmith Studio with
 the same search loop. Investigations have no app-imposed search-size, history-size,

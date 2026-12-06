@@ -37,6 +37,8 @@ PILLARS = [
             ("conversion_positional", "Positional conversion"))]},
 ]
 CONCEPT_PILLARS = {concept["id"]: pillar["id"] for pillar in PILLARS for concept in pillar["concepts"]}
+DIMENSIONS = {"opening": ("opening_family",), "middlegame": ("category_type", "category_id"),
+              "endgame": ("endgame_type", "position_outlook")}
 
 
 def endgame_material(move):
@@ -88,40 +90,50 @@ def stored_contributions(moves):
     return accuracy_contributions([evaluation_cp(point) for point in timeline], moves[0]["color"])
 
 
-def aggregate_performance(moves, username, outlook):
-    """Return per-control category rows; count a move at most once per category."""
+def performance_decisions(moves, username):
+    """Yield player decisions and original weights from complete saved timelines."""
     games = defaultdict(list)
     for move in moves:
         games[move["game_id"]].append(move)
-    groups = {}
-    for game_id, game_moves in games.items():
+    for game_moves in games.values():
         game_moves.sort(key=lambda move: move["decision_ply"])
-        contributions = stored_contributions(game_moves)
-        for move, (color, accuracy, weight) in zip(game_moves, contributions):
-            if move[f"{color}_username"].lower() != username:
-                continue
-            scope = (move["time_class"], move["time_control_raw"])
-            group = groups.setdefault(scope, {table: {} for table in PERFORMANCE_TABLES})
-            phase = move["phase_before"]
-            categories = []
-            if phase == "opening":
-                categories = [(move["opening_family"] or "Unclassified opening",)]
-            elif phase == "middlegame":
-                concepts = set(move.get("position_concepts") or ()) & CONCEPT_PILLARS.keys()
-                categories = [("subconcept", concept) for concept in sorted(concepts)]
-                categories += [("pillar", pillar) for pillar in sorted({CONCEPT_PILLARS[c] for c in concepts})]
-            elif phase == "endgame":
-                band = outlook(move)
-                if band:
-                    categories = [(endgame_material(move), band)]
-            for key in categories:
-                bucket = group[phase].setdefault(key, {"values": [], "errors": 0, "games": set()})
-                bucket["values"].append((accuracy, weight))
-                bucket["errors"] += move["move_quality"] in ("Inaccuracy", "Mistake", "Blunder")
-                bucket["games"].add(game_id)
-    dimensions = {"opening": ("opening_family",), "middlegame": ("category_type", "category_id"),
-                  "endgame": ("endgame_type", "position_outlook")}
-    return {scope: {table: [dict(zip(dimensions[table], key), **accuracy_totals(bucket["values"]),
+        for move, (color, accuracy, weight) in zip(game_moves, stored_contributions(game_moves)):
+            if move[f"{color}_username"].lower() == username:
+                yield move, accuracy, weight
+
+
+def performance_categories(move, outlook):
+    """The dashboard and coach share phase gates and overlapping memberships."""
+    phase = move["phase_before"]
+    if phase == "opening":
+        return [(move["opening_family"] or "Unclassified opening",)]
+    if phase == "middlegame":
+        concepts = set(move.get("position_concepts") or ()) & CONCEPT_PILLARS.keys()
+        return ([("subconcept", concept) for concept in sorted(concepts)]
+                + [("pillar", pillar) for pillar in sorted({CONCEPT_PILLARS[c] for c in concepts})])
+    if phase == "endgame":
+        band = outlook(move)
+        if band:
+            return [(endgame_material(move), band)]
+    return []
+
+
+def aggregate_decisions(decisions, outlook):
+    """Return per-control category rows; count a move at most once per category."""
+    groups = {}
+    for move, accuracy, weight in decisions:
+        scope = (move["time_class"], move["time_control_raw"])
+        group = groups.setdefault(scope, {table: {} for table in PERFORMANCE_TABLES})
+        for key in performance_categories(move, outlook):
+            bucket = group[move["phase_before"]].setdefault(key, {"values": [], "errors": 0, "games": set()})
+            bucket["values"].append((accuracy, weight))
+            bucket["errors"] += move["move_quality"] in ("Inaccuracy", "Mistake", "Blunder")
+            bucket["games"].add(move["game_id"])
+    return {scope: {table: [dict(zip(DIMENSIONS[table], key), **accuracy_totals(bucket["values"]),
                         error_count=bucket["errors"], game_count=len(bucket["games"]))
                     for key, bucket in sorted(group[table].items())]
                 for table in PERFORMANCE_TABLES} for scope, group in groups.items()}
+
+
+def aggregate_performance(moves, username, outlook):
+    return aggregate_decisions(performance_decisions(moves, username), outlook)
