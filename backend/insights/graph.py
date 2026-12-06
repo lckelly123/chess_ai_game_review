@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from ..coach.responses import CoachResponseError, open_response_client
 from .contracts import InsightReport, SEARCH_TOOL, Scope, reference_key
-from .data import reviewed, search_tool
+from .data import CONTRACT_VERSION, reviewed, search_tool
 from .storage import InsightStore
 
 PROMPT = Path(__file__).with_name("prompt.md")
@@ -110,10 +110,12 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
             scope = Scope.model_validate({key: state.get(key) for key in ("username", "time_class", "time_control")})
             prompt = await asyncio.to_thread(PROMPT.read_text, encoding="utf-8")
             snapshot = await asyncio.to_thread(repository.prepare, scope.model_dump(), prompt)
+        if snapshot.get("contract_version") != CONTRACT_VERSION:
+            raise ValueError("This snapshot uses an older analytics/tool contract. Start a new investigation; saved reports remain readable.")
         if not snapshot["coverage"]["reviewed_errors"]:
-            raise ValueError("No saved error reviews are available for this analysis scope.")
+            raise ValueError("No saved error reviews from complete game timelines are available for this analysis scope.")
         # Explicitly clear per-investigation state when a Studio thread is reused.
-        initial = {key: snapshot[key] for key in ("scope", "analytics", "definitions", "coverage")}
+        initial = {key: snapshot[key] for key in ("scope", "analytics", "pillars", "definitions", "coverage")}
         result = {"snapshot": snapshot, "history": [
             {"role": "system", "content": snapshot["prompt"]},
             {"role": "user", "content": json.dumps(initial, ensure_ascii=False)}],
@@ -163,8 +165,8 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
             count += 1
             arguments = None
             try:
-                if call["name"] != "search_mistakes":
-                    raise ValueError("Only search_mistakes is available.")
+                if call["name"] != "search_decisions":
+                    raise ValueError("Only search_decisions is available.")
                 arguments = json.loads(call["arguments"])
                 if not isinstance(arguments, dict):
                     raise ValueError("Search arguments must be an object.")
@@ -195,13 +197,13 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
     builder = StateGraph(InsightState, input_schema=InsightInput)
     builder.add_node("prepare_snapshot", prepare)
     builder.add_node("call_model", call_model)
-    builder.add_node("search_mistakes", execute_searches)
+    builder.add_node("search_decisions", execute_searches)
     builder.add_node("validate_report", validate_report)
     builder.add_edge(START, "prepare_snapshot")
     builder.add_edge("prepare_snapshot", "call_model")
-    builder.add_conditional_edges("call_model", lambda state: "search_mistakes" if state["pending"] else "validate_report",
-                                  ["search_mistakes", "validate_report"])
-    builder.add_edge("search_mistakes", "call_model")
+    builder.add_conditional_edges("call_model", lambda state: "search_decisions" if state["pending"] else "validate_report",
+                                  ["search_decisions", "validate_report"])
+    builder.add_edge("search_decisions", "call_model")
     builder.add_edge("validate_report", END)
     return builder.compile(name="analytics_coach").with_config(recursion_limit=GRAPH_RECURSION_LIMIT)
 

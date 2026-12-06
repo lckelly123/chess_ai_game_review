@@ -1,16 +1,14 @@
 """Public contracts shared by the agent, API, and report validator."""
 
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-Piece = Literal["pawn", "knight", "bishop", "rook", "queen", "king"]
-Phase = Literal["opening", "middlegame", "endgame"]
-Sharpness = Literal["Forgiving", "Flexible", "Selective", "Demanding", "Critical"]
-Outlook = Literal["Losing", "Worse", "Equal", "Better", "Winning"]
-Objective = Literal["Attack", "Defend", "Improve", "Convert"]
-Motif = Literal["hanging_piece", "fork", "pin_skewer", "discovered_attack"]
+from ..performance import CONCEPT_PILLARS, ENDGAME_TYPES, PILLARS
+
+MiddlegameCategory = Literal[tuple([pillar["id"] for pillar in PILLARS] + list(CONCEPT_PILLARS))]
+EndgameMaterial = Literal[ENDGAME_TYPES]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -18,30 +16,18 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class Tactical(StrictModel):
-    kind: Literal["tactical"]
-    directions: list[Literal["missed", "allowed"]]
-    motifs: list[Motif]
-
-
-class Positional(StrictModel):
-    kind: Literal["positional"]
-    objectives: list[Objective]
-
-
-class Unclassified(StrictModel):
-    kind: Literal["unclassified"]
-
-
 class SearchFilters(StrictModel):
-    # Required keys with empty lists for unrestricted filters also satisfy strict
-    # function calling, without null/default ambiguity or a cross-branch AND.
-    pieces_moved: list[Piece]
-    preferred_pieces: list[Piece]
-    phases: list[Phase]
-    sharpness: list[Sharpness]
-    outlooks: list[Outlook]
-    classifications: list[Union[Tactical, Positional, Unclassified]]
+    opening_families: list[Text]
+    middlegame_categories: list[MiddlegameCategory]
+    endgame_materials: list[EndgameMaterial]
+    error: Literal["yes", "no", "either"]
+
+    @model_validator(mode="after")
+    def one_category_family(self):
+        if sum(bool(values) for values in (
+                self.opening_families, self.middlegame_categories, self.endgame_materials)) > 1:
+            raise ValueError("Populate at most one category array per search.")
+        return self
 
 
 class Scope(StrictModel):
@@ -99,13 +85,17 @@ def reference_key(record):
 
 
 SEARCH_TOOL = {
-    "type": "function", "name": "search_mistakes", "strict": True,
+    "type": "function", "name": "search_decisions", "strict": True,
     "description": (
-        "Search saved player errors in this run's fixed corpus. Empty arrays impose no restriction; "
-        "values within a filter and classification branches combine with OR, different filters with AND. "
+        "Search reliably graded player decisions from complete timelines in this run's fixed corpus. "
+        "All four keys are required. Populate at most one category array; values combine with OR. "
+        "All arrays empty removes category restrictions. Category searches apply only to their phase; "
+        "pillars include their concepts, with each decision returned once. Copy opening family names "
+        "from the supplied statistics. Error yes selects Inaccuracy/Mistake/Blunder, no selects "
+        "Best/Excellent/Good, either includes both. Uncertain and ungraded moves are excluded. "
         "Returns total_matches and complete matching records with saved reviews and player-relative scores. "
         "No pagination or result-size cap; all matching records are returned. "
-        "Classifications are imperfect labels; missing explanations are null. All severity levels are pooled."
+        "Category labels describe positional demands, not error causes. Missing explanations are null."
     ),
     "parameters": SearchFilters.model_json_schema(),
 }

@@ -74,9 +74,11 @@ request is made to rebuild these summaries.
 Performance uses the same accuracy-eligible moves as whole-game accuracy,
 independently of categorical move grades. Error counts include only Inaccuracy,
 Mistake and Blunder among those moves. The older Tactical and Positional
-dashboard sections are removed. The coach's seven-dataset projection, prompts,
-tools and saved reports are unchanged: `backend/insights/aggregation.py` computes
-its datasets directly from source decisions in memory, without dashboard tables.
+dashboard sections are removed. The analytics coach shares the performance
+aggregation and category membership functions. It reads complete timelines in
+its snapshot transaction, merges the selected time controls, and freezes the
+computed statistics alongside searchable graded decisions. No engine or model
+work is needed to prepare these inputs.
 
 Opening families use the pinned opening name's text before its first colon.
 Imports populate `games.opening_family`; unmatched/custom-start games remain
@@ -203,9 +205,13 @@ Game detail includes the latest sessions for immediate restoration. The practice
 - `schema_migrations`: applied schema markers.
 
 Analytics investigations use `multi_game_analysis.workflow_version=2`; legacy
-reports remain version 1. Each investigation stores a frozen scope, the seven
-datasets and definitions, error review records, display-only game labels, and
+reports remain version 1. New investigation snapshots use `contract_version=1`
+for the phase-performance data and four-filter `search_decisions` contract.
+Each stores a frozen scope, the three datasets, pillar vocabulary and definitions,
+graded decision records (including successes), coverage, display-only game labels, and
 the exact prompt in `input_snapshot`. A request ID makes starts idempotent.
+Previous reports remain readable. Old/unversioned snapshots cannot be executed
+with the new tool contract; a fresh investigation is required.
 Progress, accumulated token usage, tool arguments/results, prompt hash, and
 LangSmith trace references persist beside the final validated report. Source
 game IDs and revisions connect these runs to the existing reset transaction;

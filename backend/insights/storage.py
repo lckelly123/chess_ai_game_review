@@ -8,7 +8,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .data import make_snapshot
+from ..analytics import ERRORS
+from ..performance import performance_decisions
+from .data import eligible, has_explanations, make_snapshot
 
 COLUMNS = """id, username, status, input_snapshot->'scope' AS scope,
     input_snapshot->'coverage' AS coverage, input_snapshot->'game_labels' AS game_labels, report, model, reasoning_effort,
@@ -30,7 +32,7 @@ class InsightStore:
             yield db
 
     @staticmethod
-    def capture(db, scope, prompt):
+    def source_rows(db, scope, *, lock_games=False):
         # Lock selected source games until snapshot insertion commits so resets
         # cannot miss a newly created dependent run. Read moves under one MVCC snapshot.
         games = db.execute("""SELECT g.game_id,g.pgn_hash,g.analysis_revision,g.white_username,g.black_username,
@@ -39,15 +41,19 @@ class InsightStore:
             WHERE p.username=%s AND (lower(g.white_username)=p.username OR lower(g.black_username)=p.username)
                 AND (%s::text IS NULL OR g.time_class=%s)
                 AND (%s::text IS NULL OR g.time_control_raw=%s)
-            ORDER BY g.game_id FOR SHARE OF g""", (scope["username"], scope["time_class"], scope["time_class"],
+            ORDER BY g.game_id""" + (" FOR SHARE OF g" if lock_games else ""), (scope["username"], scope["time_class"], scope["time_class"],
                 scope["time_control"], scope["time_control"])).fetchall()
         rows = db.execute("""SELECT m.*,g.time_class,g.time_control_raw,g.pgn_hash,
-                m.coach_metadata->'classification_version' AS classification_version
+                g.white_username,g.black_username,g.opening_family
             FROM games g JOIN game_moves m USING(game_id)
-            WHERE g.game_id=ANY(%s) AND ((m.color='white' AND lower(g.white_username)=%s)
-                OR (m.color='black' AND lower(g.black_username)=%s))
+            WHERE g.game_id=ANY(%s)
             ORDER BY g.ended_at,g.game_id,m.decision_ply""",
-            ([game["game_id"] for game in games], scope["username"], scope["username"])).fetchall()
+            ([game["game_id"] for game in games],)).fetchall()
+        return games, rows
+
+    @staticmethod
+    def capture(db, scope, prompt):
+        games, rows = InsightStore.source_rows(db, scope, lock_games=True)
         return make_snapshot(scope, rows, games, prompt)
 
     def prepare(self, scope, prompt):
@@ -73,7 +79,7 @@ class InsightStore:
                 raise InsightConflict("An analysis is already running for this player. Open it or wait for it to finish.")
             snapshot = self.capture(db, scope, prompt)
             if not snapshot["coverage"]["reviewed_errors"]:
-                raise ValueError("No saved error reviews are available for this selection. Review or analyze games first.")
+                raise ValueError("No saved error reviews from complete game timelines are available for this selection. Finish analyzing games first.")
             row = db.execute(f"""INSERT INTO multi_game_analysis
                 (id,username,status,input_snapshot,model,reasoning_effort,workflow_version,request_id,prompt_version)
                 VALUES (%s,%s,'queued',%s,%s,%s,2,%s,%s) RETURNING {COLUMNS}""",
@@ -100,15 +106,11 @@ class InsightStore:
 
     def availability(self, scope):
         with self.connection() as db:
-            return db.execute("""SELECT COUNT(*) AS reviewed_errors FROM profile_games p
-                JOIN games g USING(game_id) JOIN game_moves m USING(game_id)
-                WHERE p.username=%s AND ((m.color='white' AND lower(g.white_username)=p.username)
-                    OR (m.color='black' AND lower(g.black_username)=p.username))
-                    AND (%s::text IS NULL OR g.time_class=%s) AND (%s::text IS NULL OR g.time_control_raw=%s)
-                    AND m.engine_status='completed' AND m.engine_pgn_hash=g.pgn_hash
-                    AND m.move_quality IN ('Inaccuracy','Mistake','Blunder')
-                    AND length(btrim(m.coach_position_explanation))>0 AND length(btrim(m.coach_move_explanation))>0""",
-                    (scope["username"], scope["time_class"], scope["time_class"], scope["time_control"], scope["time_control"])).fetchone()
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            _, rows = self.source_rows(db, scope)
+            return {"reviewed_errors": sum(eligible(row) and row["move_quality"] in ERRORS
+                and has_explanations(row.get("coach_position_explanation"), row.get("coach_move_explanation"))
+                for row, _, _ in performance_decisions(rows, scope["username"]))}
 
     def status(self, run_id, status, error=None):
         with self.connection() as db:

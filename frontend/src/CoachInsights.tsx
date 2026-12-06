@@ -109,7 +109,7 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
       </button>}
     </div>
     <div className="insight-scope"><p><strong>{scope.username || 'Select an account'}</strong><span>{scopeLabel(currentScope)}</span></p>
-      {run && <p>{run.coverage.games.toLocaleString()} games · {run.coverage.reviewed_errors.toLocaleString()} reviewed errors
+      {run && <p>{(run.coverage.performance_games ?? run.coverage.games).toLocaleString()} games · {run.coverage.reviewed_errors.toLocaleString()} reviewed errors
         <span>{dateLabel(run.created_at)}</span></p>}
     </div>
     {error && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div><p>{error}</p>
@@ -118,10 +118,10 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
     {availabilityError && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div>
       <p>Could not check saved reviews. {availabilityError}</p>
       <button className="text-button" onClick={() => setRevision(n => n + 1)}>Try again</button></div></div>}
-    {available === 0 && <p id="insight-unavailable" className="insight-message">Analyze games with saved error reviews for this selection before running an investigation.</p>}
+    {available === 0 && <p id="insight-unavailable" className="insight-message">Finish analyzing games with saved error reviews for this selection before running an investigation.</p>}
     {loading && !run && <p className="insight-message" role="status"><LoaderCircle size={18} className="spin"/>Loading saved responses…</p>}
     {running && <div className="insight-working" role="status"><LoaderCircle size={22} className="spin"/>
-      <div><h2>{run.status === 'queued' ? 'Your investigation is queued' : 'Investigating your saved mistakes'}</h2>
+      <div><h2>{run.status === 'queued' ? 'Your investigation is queued' : 'Investigating your saved decisions'}</h2>
         <p>The coach is comparing reviews and checking for recurring patterns. You can leave this screen and return.</p>
         <p className="insight-search-count">{run.progress.search_calls ?? 0} searches completed</p></div>
     </div>}
