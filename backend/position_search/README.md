@@ -12,7 +12,12 @@ The board initially shows the exact position displayed when you clicked,
 including candidate and variation positions, in the same orientation. The arrows
 below the board browse up to 30 matches in score order. The original remains the
 search reference and is accessible before match 1 or via **Original position**.
-Scores are raw BM25 retrieval scores, not percentages; higher is more similar.
+Scores use linear normalization: `min(1, max(0, raw_bm25 / 210))`. Practice
+displays three decimal places on a 0–1 scale; higher means a closer match.
+Ranking still uses raw BM25 scores, including when normalized scores tie at 1.
+The API retains `raw_score` for diagnostics and reports `score_normalization`
+with the method and ceiling. A score of 1 means the ceiling was reached, not
+that the positions are identical or that this is a probability.
 The exact normalized query FEN is excluded from the ranked results.
 
 `GET /api/positions/similar?fen=<full FEN>` always limits retrieval to 30 matches.
@@ -118,7 +123,8 @@ docker compose run --rm positions search --fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPP
 ```
 
 The Tantivy index is derived from populated feature rows. Each result has rank,
-FEN, and a raw retrieval score (not a percentage). The exact normalized query
+FEN, a normalized `score` between 0 and 1, and the original `raw_score`.
+The exact normalized query
 FEN is excluded unless `--include-self` is supplied. New imports do not become
 searchable until feature generation and an index build have completed.
 
@@ -134,7 +140,20 @@ bypass revision tracking and must be followed by an explicit index rebuild.
 
 For at most 10,000 encoded positions, `search --engine reference` runs the
 `rank_bm25` baseline against the saved features. Compare results with Tantivy
-before scaling. See [algorithm differences and source revisions](PROVENANCE.md).
+before scaling. The reference engine deliberately retains its raw scores;
+the 210 ceiling was calibrated for Tantivy, whose BM25 convention differs.
+Compare its scores with Tantivy's `raw_score`.
+See [algorithm differences and source revisions](PROVENANCE.md).
+
+### Score calibration
+
+The ceiling of 210 rounds the observed 99th percentile (209.22) of 30,000
+top-30 hits: 1,000 unique positions from 1,000 TWIC 1673 games queried against
+the existing 9,988-position index. Queries were phase-balanced (334 opening,
+333 middlegame, 333 endgame). This is a fixed empirical display scale, not a
+per-query rescaling. BM25 scores remain corpus- and query-dependent; review
+the ceiling when the corpus, encoder, or scorer changes substantially.
+Normalization does not alter the index format or require an index rebuild.
 
 ## Resume, errors, and resource controls
 

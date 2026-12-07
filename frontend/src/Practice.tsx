@@ -30,7 +30,7 @@ export default function Practice({session, onSelect, onRetry}: {
         <button type="button" className="icon-button" aria-label="Previous position" disabled={session.index === 0}
           onClick={() => onSelect(session.index - 1)}><ChevronLeft size={24} aria-hidden="true"/></button>
         <div className="similarity-score" role="status" aria-atomic="true">
-          {match ? <><span>Similarity score</span><strong>{match.score.toLocaleString(undefined, {maximumFractionDigits: 3})}</strong></>
+          {match ? <><span>Similarity score</span><strong>{match.score.toLocaleString(undefined, {minimumFractionDigits: 3, maximumFractionDigits: 3})} / 1</strong></>
             : <span>Search reference</span>}
         </div>
         <button type="button" className="icon-button" aria-label="Next position"
@@ -39,7 +39,7 @@ export default function Practice({session, onSelect, onRetry}: {
       </div>
       <div className="similarity-footer">
         <button type="button" className="text-button" disabled={session.index === 0} onClick={() => onSelect(0)}>Original position</button>
-        <span>{match ? 'Higher scores mean closer matches.' : session.status === 'ready' && session.matches.length > 0
+        <span>{match ? '0–1 scale. Higher scores mean closer matches.' : session.status === 'ready' && session.matches.length > 0
           ? `${session.matches.length} similar ${session.matches.length === 1 ? 'position' : 'positions'}` : ''}</span>
       </div>
       {session.status === 'loading' && <p className="similarity-status" role="status"><LoaderCircle className="spin" size={16} aria-hidden="true"/>Finding similar positions…</p>}
