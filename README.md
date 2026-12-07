@@ -42,6 +42,13 @@ For a SQL session inside Docker:
 docker compose exec db psql -U chess -d chess_study
 ```
 
+## Offline position similarity corpus
+
+The optional `positions` Docker worker imports unique FENs into a two-column
+PostgreSQL table, generates CSSLab-derived features in a separate step, and
+builds a local search index. It is backend-only and runs only when invoked.
+See [position ingestion, download, and search commands](backend/position_search/README.md).
+
 ## Development on Windows
 
 Python 3.13+ and Node.js 22.12+ (or Node 24) are recommended. In one PowerShell terminal at the repository root:

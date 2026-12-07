@@ -1,0 +1,145 @@
+# Offline position similarity
+
+Backend-only commands for a corpus of unique chess positions. Nothing runs on
+web-app startup, and no UI or HTTP endpoints are added.
+
+## Storage and the two ingestion phases
+
+The existing PostgreSQL database contains **one corpus table**,
+`similarity_positions`, with exactly two columns:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `fen` | `TEXT PRIMARY KEY` | Normalized full FEN; unique position identity |
+| `features` | nullable `JSONB` | `{"version":"csslab-safe-v1","tokens":[...]}` |
+
+Phase one inserts FENs, leaving features `NULL`. Phase two independently fills
+missing features. Normalization preserves board placement, side to move,
+castling rights, and legal en passant; counters become `0 1`. This deliberately
+collapses different move-counter/draw contexts. Original source files remain
+unchanged. Only standard chess is accepted.
+
+The primary key enforces uniqueness. A partial index accelerates finding rows
+with missing features. The CLI initializes only this corpus schema; it does not
+invoke the application database migrations or analyze/coach games.
+
+## Docker setup
+
+Use the project's existing `.env` and running database. Build the dedicated
+worker image once:
+
+```sh
+docker compose --profile positions build positions
+docker compose run --rm positions init
+```
+
+The worker connects to `db` using the existing PostgreSQL settings. Its image
+contains Python and retrieval dependencies, without the frontend or model
+runtime. The Compose profile prevents it running as part of normal app startup.
+
+`positions-data` persists downloaded datasets, import checkpoints, error reports,
+and search indexes at `/data/positions`. PostgreSQL rows persist in the existing
+`postgres-data` volume. Ordinary container removal does not delete either.
+
+If running from a worktree without `.env`, prepend
+`docker compose --env-file /absolute/path/to/the/project/.env -p chess_ai_game_review`
+to commands. If the database is already running, `run --rm --no-deps positions`
+uses it without recreating any other service.
+
+## Use downloaded local files
+
+Set `CHESSBENCH_DATA_DIR` to the host folder in `.env`, for example
+`C:/ML/chess-engine-testing/data`. Docker mounts it read-only at `/input`.
+Supported inputs: official ChessBench `.bag`/`.bagz`, `.fen`/`.txt` (one full FEN
+per line), `.csv` (FEN column), `.jsonl` (FEN string or object with `fen`), and
+standard `.pgn`. Text formats may be gzip-compressed. A directory is traversed
+in sorted order. Parquet and bag files with separate offset sidecars are not
+supported by this version.
+
+```sh
+# Phase one only. --limit bounds source records, not unique inserted rows.
+docker compose run --rm positions import-fens /input --limit 10000
+docker compose run --rm positions status
+
+# Phase two only. Previously completed features are reused.
+docker compose run --rm positions encode-features
+docker compose run --rm positions status
+```
+
+## Download a small official ChessBench dataset
+
+This downloads the approximately 4.6 MB test/state-value file, checks its MD5,
+and does **not** import it automatically:
+
+```sh
+docker compose run --rm positions download-chessbench
+docker compose run --rm positions import-fens /data/positions/downloads/test/state_value_data.bag --limit 10000
+docker compose run --rm positions encode-features
+```
+
+An interrupted download resumes using HTTP Range and the original ETag.
+An already complete file is checksum-verified and reused. Training data is an
+explicit opt-in: `download-chessbench --split train --dataset state_value`.
+That file is roughly 36 GB. Action-value training shards can be selected with
+`--dataset action_value --shard 0`; their repeated FENs add no new position rows.
+State-value or behavioral-cloning files are preferable for this corpus.
+
+## Build the search index and query
+
+```sh
+docker compose run --rm positions build-index
+docker compose run --rm positions search --fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" --top 10
+```
+
+The Tantivy index is derived from populated feature rows. Each result has rank,
+FEN, and a raw retrieval score (not a percentage). The exact normalized query
+FEN is excluded unless `--include-self` is supplied. New imports do not become
+searchable until feature generation and an index build have completed.
+
+Index builds stream database rows into a fresh on-disk generation, then publish
+an atomic pointer after a successful commit. An interrupted build leaves the
+previous generation intact. Old generations are retained for inspection; they
+consume disk until manually removed when no search is using them.
+
+Feature generation invalidates an existing index before writing updates;
+queries then require `build-index`. Metadata detects encoder, database, and
+index-version mismatches. Use one state volume per corpus. Direct SQL edits
+bypass revision tracking and must be followed by an explicit index rebuild.
+
+For at most 10,000 encoded positions, `search --engine reference` runs the
+`rank_bm25` baseline against the saved features. Compare results with Tantivy
+before scaling. See [algorithm differences and source revisions](PROVENANCE.md).
+
+## Resume, errors, and resource controls
+
+- Import commits batches before writing checkpoints. Source path, size, mtime,
+  sampled content digest, database identity, and normalization version identify
+  the checkpoint. `.bag` resumes at its record offset; text/PGN readers rescan
+  preceding records. `--restart` rereads input safely without erasing features.
+- Encoding resumes from remaining `NULL` rows. `--regenerate` explicitly
+  recomputes existing features. A failed regeneration retains the old value;
+  error reports identify it. After interruption, rerun `--regenerate` to finish
+  replacing all existing features rather than mixing encoder versions.
+- Bad records are reported under `/data/positions/errors`; successful batches
+  remain committed. Encoding skips failures for the remainder of that pass so
+  one bad row cannot stall the job. Retry by running the command again.
+- Exit code 2 means the job completed with invalid/failed records; 1 means an
+  operational error; 130 means interruption. Final output is JSON on stdout;
+  progress/error messages go to stderr.
+- Import defaults to batches of 2,000 records; encoding defaults to 500.
+  Both support `--batch-size` and `--limit`. Indexing defaults to a 128 MB writer
+  budget and two threads, configurable through `--heap-mb` and `--threads`.
+- Corpus mutations and index builds use a PostgreSQL advisory lock. Searches
+  can read the last published immutable index while a new one is building.
+
+## Verification
+
+```sh
+docker compose -f compose.test.yaml --profile positions run --build --rm positions-tests
+```
+
+Tests use a separate PostgreSQL database and fresh per-test schemas. They cover
+the two-column contract, canonical identity, duplicate imports, resume after
+commit-before-checkpoint failure, feature failures/retries, special chess moves,
+upstream feature parity, index persistence/publication, token fidelity, and
+resumable checksum-verified downloads. They do not download remote datasets.

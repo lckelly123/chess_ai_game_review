@@ -1,5 +1,15 @@
 name: chess-study-tests
 services:
+  positions-tests:
+    profiles: ["positions"]
+    build:
+      context: .
+      target: positions-test
+    depends_on:
+      test-db:
+        condition: service_healthy
+    environment:
+      TEST_DATABASE_URL: postgresql://chess_test:test-only-password@test-db:5432/chess_test
   test-db:
     image: postgres:18-bookworm
     environment:
