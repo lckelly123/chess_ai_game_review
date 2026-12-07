@@ -9,7 +9,7 @@ from ..performance import (DIMENSIONS, PERFORMANCE_TABLES, PILLARS, aggregate_de
                            performance_categories, performance_decisions)
 from .contracts import SearchFilters
 
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 
 DEFINITIONS = {
     "opening": "Accuracy by opening family, using opening decisions only. Unclassified opening means no known family.",
@@ -32,6 +32,10 @@ def eligible(row):
 def reviewed(record):
     review = record["review"]
     return has_explanations(review["understand_the_position"], review["played_move_explanation"])
+
+
+def takeaway_evidence(record):
+    return record["categories"]["phase"] == "middlegame" and record["is_error"] and reviewed(record)
 
 
 def has_explanations(position, move):
@@ -119,7 +123,8 @@ def make_snapshot(scope, rows, games, prompt):
                 "classified_middlegame_moves": sum(row["phase_before"] == "middlegame" and row.get("position_concepts") is not None
                                                    for row, _, _ in decisions),
                 "errors": sum(record["is_error"] for record in records),
-                "reviewed_errors": sum(record["is_error"] and reviewed(record) for record in records)}}
+                "reviewed_errors": sum(record["is_error"] and reviewed(record) for record in records),
+                "reviewed_middlegame_errors": sum(takeaway_evidence(record) for record in records)}}
 
 
 def matches(record, filters):

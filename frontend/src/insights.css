@@ -28,6 +28,22 @@
 .insight-finding + .insight-finding { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
 .insight-finding h3 { font-size: 19px; font-weight: 550; line-height: 1.45; margin-bottom: 12px; text-wrap: balance; }
 .insight-finding p { font-size: 16px; line-height: 1.75; white-space: pre-line; color: var(--ink); }
+.insight-takeaway > summary { position: relative; cursor: pointer; list-style: none; min-height: 44px; padding: 12px 32px 12px 0; border-radius: 4px; }
+.insight-takeaway > summary::-webkit-details-marker { display: none; }
+.insight-takeaway > summary:hover h3 { color: var(--accent-hover); }
+.insight-takeaway > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+.insight-takeaway > summary > p { color: var(--muted); font-size: 15px; }
+.insight-takeaway > summary > svg { position: absolute; right: 0; top: 17px; color: var(--accent); }
+.insight-takeaway[open] > summary > svg { transform: rotate(180deg); }
+.insight-takeaway-body { padding-top: 16px; }
+.insight-concepts { margin-bottom: 20px; }
+.insight-concepts p { font-size: 13px; color: var(--muted); line-height: 1.75; }
+.insight-concepts strong { color: var(--ink); font-weight: 550; }
+.analytics-takeaways { padding: 28px 0 32px; border-bottom: 1px solid var(--line); }
+.analytics-takeaways .insight-section { padding-top: 0; }
+.analytics-takeaways > h2 { font-size: 24px; font-weight: 550; letter-spacing: -.02em; }
+.takeaway-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 20px; color: var(--muted); font-size: 12px; }
+.takeaway-source .back-link { min-height: 44px; }
 .insight-adjustment { margin-top: 20px; }
 .insight-adjustment h4 { color: var(--accent-hover); font-size: 13px; font-weight: 550; margin-bottom: 7px; }
 .insight-evidence { margin-top: 16px; }

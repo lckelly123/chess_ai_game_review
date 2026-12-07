@@ -13,7 +13,8 @@ from ..performance import performance_decisions
 from .data import eligible, has_explanations, make_snapshot
 
 COLUMNS = """id, username, status, input_snapshot->'scope' AS scope,
-    input_snapshot->'coverage' AS coverage, input_snapshot->'game_labels' AS game_labels, report, model, reasoning_effort,
+    input_snapshot->'coverage' AS coverage, input_snapshot->'game_labels' AS game_labels,
+    input_snapshot->'pillars' AS pillars, report, model, reasoning_effort,
     response_id, usage, progress, trace_id, trace_url, error, prompt_version,
     workflow_version, created_at, updated_at"""
 
@@ -78,8 +79,8 @@ class InsightStore:
                     return active, False
                 raise InsightConflict("An analysis is already running for this player. Open it or wait for it to finish.")
             snapshot = self.capture(db, scope, prompt)
-            if not snapshot["coverage"]["reviewed_errors"]:
-                raise ValueError("No saved error reviews from complete game timelines are available for this selection. Finish analyzing games first.")
+            if not snapshot["coverage"]["reviewed_middlegame_errors"]:
+                raise ValueError("No saved middlegame error reviews from complete game timelines are available for this selection. Finish analyzing games first.")
             row = db.execute(f"""INSERT INTO multi_game_analysis
                 (id,username,status,input_snapshot,model,reasoning_effort,workflow_version,request_id,prompt_version)
                 VALUES (%s,%s,'queued',%s,%s,%s,2,%s,%s) RETURNING {COLUMNS}""",
@@ -108,7 +109,7 @@ class InsightStore:
         with self.connection() as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             _, rows = self.source_rows(db, scope)
-            return {"reviewed_errors": sum(eligible(row) and row["move_quality"] in ERRORS
+            return {"reviewed_middlegame_errors": sum(row["phase_before"] == "middlegame" and eligible(row) and row["move_quality"] in ERRORS
                 and has_explanations(row.get("coach_position_explanation"), row.get("coach_move_explanation"))
                 for row, _, _ in performance_decisions(rows, scope["username"]))}
 

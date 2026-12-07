@@ -1,30 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { api } from './types';
-import { analyticsHref, evidenceHref, insightActive, insightHref, scopeLabel, scopeParams } from './insightsData';
-import type { CoachInsight, InsightGameLabel, InsightRun, InsightScope } from './insightsData';
+import { analyticsHref, insightActive, insightHref, reportSections, scopeLabel, scopeParams } from './insightsData';
+import type { InsightRun, InsightScope } from './insightsData';
+import InsightSection from './InsightSection';
 import './insights.css';
 
 const dateLabel = (date: string) => new Date(date).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
-
-function InsightSection({title, items, username, returnTo, games}: {title: string; items: CoachInsight[]; username: string; returnTo: string; games: Record<string, InsightGameLabel> | null}) {
-  if (!items.length) return null;
-  return <section className="insight-section" aria-label={title}>
-    <h2>{title}</h2>
-    {items.map((item, index) => <article className="insight-finding" key={index}>
-      <h3>{item.title}</h3><p>{item.finding}</p>
-      <div className="insight-adjustment"><h4>Try this in your next game</h4><p>{item.recommendation}</p></div>
-      <details className="insight-evidence"><summary>Supporting examples <span>({item.evidence.length})</span></summary>
-        <ul>{item.evidence.map(example => <li key={`${example.game_id}:${example.move_number}:${example.player_color}`}>
-          <a href={evidenceHref(example, username, returnTo)}>
-            {example.player_color === 'white' ? 'White' : 'Black'}’s move {example.move_number}
-            <span className="insight-game-id">{games?.[example.game_id] ? <>vs {games[example.game_id].opponent} · {dateLabel(new Date(games[example.game_id].ended_at * 1000).toISOString())}</> : 'Open reviewed game'}</span><ArrowUpRight size={14}/>
-          </a><p>{example.relevance}</p>
-        </li>)}</ul>
-      </details>
-    </article>)}
-  </section>;
-}
 
 export default function CoachInsights({scope, runId}: {scope: InsightScope; runId: string}) {
   const [runs, setRuns] = useState<InsightRun[]>([]);
@@ -71,8 +53,8 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
   useEffect(() => {
     const controller = new AbortController();
     setAvailable(null); setAvailabilityError('');
-    if (currentScope.username) void api<{reviewed_errors: number}>(`/api/analytics/insights/availability?${scopeKey}`, {signal: controller.signal})
-      .then(result => { if (!controller.signal.aborted) setAvailable(result.reviewed_errors); })
+    if (currentScope.username) void api<{reviewed_middlegame_errors: number}>(`/api/analytics/insights/availability?${scopeKey}`, {signal: controller.signal})
+      .then(result => { if (!controller.signal.aborted) setAvailable(result.reviewed_middlegame_errors); })
       .catch(err => { if (!controller.signal.aborted) setAvailabilityError(err.message); });
     return () => controller.abort();
   }, [scopeKey, currentScope.username, revision]);
@@ -94,13 +76,14 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
   const running = run && insightActive(run);
   const active = runs.find(insightActive);
   const report = run?.status === 'completed' ? run.report : null;
-  const empty = report && !report.tactical_insights.length && !report.positional_insights.length;
+  const sections = report ? reportSections(report) : [];
+  const empty = report && sections.every(section => !section.items.length);
   const traceUrl = run?.trace_url?.startsWith('https://') ? run.trace_url : null;
   return <div className="coach-insights">
     <a className="back-link insight-back" href={analyticsHref(currentScope)}><ArrowLeft size={16}/>Back to analytics</a>
     <div className="library-heading insight-heading"><div>
       <h1 ref={heading} tabIndex={-1}>Coach’s insight</h1>
-      <p>Patterns in your decisions, grounded in your reviewed games.</p>
+      <p>Middlegame lessons, grounded in your reviewed decisions.</p>
     </div>
       {scope.username && !running && <button className={run ? 'secondary-button' : 'primary-button'}
         disabled={posting || loading || !!error || !!active || !available} onClick={() => void start()}
@@ -109,7 +92,7 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
       </button>}
     </div>
     <div className="insight-scope"><p><strong>{scope.username || 'Select an account'}</strong><span>{scopeLabel(currentScope)}</span></p>
-      {run && <p>{(run.coverage.performance_games ?? run.coverage.games).toLocaleString()} games · {run.coverage.reviewed_errors.toLocaleString()} reviewed errors
+      {run && <p>{(run.coverage.performance_games ?? run.coverage.games).toLocaleString()} games · {(run.coverage.reviewed_middlegame_errors ?? run.coverage.reviewed_errors).toLocaleString()} reviewed {run.coverage.reviewed_middlegame_errors !== undefined ? 'middlegame errors' : 'errors'}
         <span>{dateLabel(run.created_at)}</span></p>}
     </div>
     {error && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div><p>{error}</p>
@@ -118,7 +101,7 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
     {availabilityError && <div className="insight-message error" role="alert"><CircleAlert size={18}/><div>
       <p>Could not check saved reviews. {availabilityError}</p>
       <button className="text-button" onClick={() => setRevision(n => n + 1)}>Try again</button></div></div>}
-    {available === 0 && <p id="insight-unavailable" className="insight-message">Finish analyzing games with saved error reviews for this selection before running an investigation.</p>}
+    {available === 0 && <p id="insight-unavailable" className="insight-message">Finish analyzing games with saved middlegame error reviews for this selection before running an investigation.</p>}
     {loading && !run && <p className="insight-message" role="status"><LoaderCircle size={18} className="spin"/>Loading saved responses…</p>}
     {running && <div className="insight-working" role="status"><LoaderCircle size={22} className="spin"/>
       <div><h2>{run.status === 'queued' ? 'Your investigation is queued' : 'Investigating your saved decisions'}</h2>
@@ -132,8 +115,7 @@ export default function CoachInsights({scope, runId}: {scope: InsightScope; runI
     {report && <div className="insight-report">
       {empty && <div className="insight-empty"><h2>No recurring pattern was sufficiently supported</h2>
         <p>The reviewed evidence did not support a recurring finding in this investigation. This does not establish that the underlying mistakes are absent.</p></div>}
-      <InsightSection title="Tactical insights" items={report.tactical_insights} username={scope.username} returnTo={insightHref(currentScope, run!.id)} games={run!.game_labels}/>
-      <InsightSection title="Positional insights" items={report.positional_insights} username={scope.username} returnTo={insightHref(currentScope, run!.id)} games={run!.game_labels}/>
+      {sections.map(section => <InsightSection key={section.title} {...section} username={scope.username} returnTo={insightHref(currentScope, run!.id)} games={run!.game_labels} pillars={run!.pillars ?? []}/>)}
     </div>}
     {run && traceUrl && <a className="insight-trace" href={traceUrl} target="_blank" rel="noreferrer">View trace in LangSmith <ArrowUpRight size={14}/></a>}
     {!loading && !error && !run && <div className="insight-empty">

@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from ..performance import CONCEPT_PILLARS, ENDGAME_TYPES, PILLARS
 
 MiddlegameCategory = Literal[tuple([pillar["id"] for pillar in PILLARS] + list(CONCEPT_PILLARS))]
+Pillar = Literal[tuple(pillar["id"] for pillar in PILLARS)]
+Concept = Literal[tuple(CONCEPT_PILLARS)]
 EndgameMaterial = Literal[ENDGAME_TYPES]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -58,23 +60,33 @@ class Evidence(StrictModel):
 
 
 class Insight(StrictModel):
+    primary_pillars: list[Pillar]
+    concepts: list[Concept]
     title: Text
+    summary: Text
     finding: Text
     recommendation: Text
-    evidence: list[Evidence] = Field(min_length=1)
+    evidence: list[Evidence] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def valid_classifications(self):
+        if len(set(self.primary_pillars)) != len(self.primary_pillars) or len(set(self.concepts)) != len(self.concepts):
+            raise ValueError("Takeaway pillar and concept identifiers must be unique.")
+        if any(CONCEPT_PILLARS[concept] not in self.primary_pillars for concept in self.concepts):
+            raise ValueError("Each takeaway concept must belong to an assigned primary pillar.")
+        return self
 
 
 class InsightReport(StrictModel):
-    tactical_insights: list[Insight]
-    positional_insights: list[Insight]
+    takeaways: list[Insight]
 
     def validate_evidence(self, inspected):
-        for insight in self.tactical_insights + self.positional_insights:
+        for insight in self.takeaways:
             references = [reference_key(item.model_dump()) for item in insight.evidence]
             if len(set(references)) != len(references):
                 raise ValueError("An insight cites the same decision more than once.")
             if any(key not in inspected for key in references):
-                raise ValueError("Every evidence reference must identify an inspected decision with saved review text.")
+                raise ValueError("Every evidence reference must identify an inspected middlegame error with saved review text.")
             if len(references) < 2:
                 raise ValueError("A recurring insight needs at least two distinct inspected decisions; otherwise omit it.")
         return self

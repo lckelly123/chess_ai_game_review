@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from ..coach.responses import CoachResponseError, open_response_client
 from .contracts import InsightReport, SEARCH_TOOL, Scope, reference_key
-from .data import CONTRACT_VERSION, reviewed, search_tool
+from .data import CONTRACT_VERSION, reviewed, search_tool, takeaway_evidence
 from .storage import InsightStore
 
 PROMPT = Path(__file__).with_name("prompt.md")
@@ -112,8 +112,8 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
             snapshot = await asyncio.to_thread(repository.prepare, scope.model_dump(), prompt)
         if snapshot.get("contract_version") != CONTRACT_VERSION:
             raise ValueError("This snapshot uses an older analytics/tool contract. Start a new investigation; saved reports remain readable.")
-        if not snapshot["coverage"]["reviewed_errors"]:
-            raise ValueError("No saved error reviews from complete game timelines are available for this analysis scope.")
+        if not snapshot["coverage"]["reviewed_middlegame_errors"]:
+            raise ValueError("No saved middlegame error reviews from complete game timelines are available for this analysis scope.")
         # Explicitly clear per-investigation state when a Studio thread is reused.
         initial = {key: snapshot[key] for key in ("scope", "analytics", "pillars", "definitions", "coverage")}
         result = {"snapshot": snapshot, "history": [
@@ -189,7 +189,9 @@ def build_insight_graph(*, store=None, model_call=None, settings=None, progress=
         messages = [item for item in state["history"] if item.get("type") == "message" and item.get("role") == "assistant"]
         text = "".join(part.get("text", "") for part in (messages[-1].get("content", []) if messages else []) if part.get("type") == "output_text")
         try:
-            report = InsightReport.model_validate_json(text).validate_evidence({tuple(key) for key in state["inspected"]})
+            inspected = {tuple(key) for key in state["inspected"]}
+            eligible = {reference_key(record) for record in state["snapshot"]["records"] if takeaway_evidence(record)}
+            report = InsightReport.model_validate_json(text).validate_evidence(inspected & eligible)
         except ValueError as exc:
             raise CoachResponseError("The investigation returned an invalid report or unsupported evidence references.", state.get("response_id") or "") from exc
         return {"report": report.model_dump()}

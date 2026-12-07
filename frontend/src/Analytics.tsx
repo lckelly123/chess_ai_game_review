@@ -5,7 +5,8 @@ import { analyticsUpdatedEvent, combineAnalytics, refreshAnalytics } from './ana
 import type { AnalyticsData } from './analyticsData';
 import PerformanceData from './PerformanceData';
 import InsightLauncher from './InsightLauncher';
-import { analyticsHref } from './insightsData';
+import AnalyticsTakeaways from './AnalyticsTakeaways';
+import { analyticsHref, scopeParams } from './insightsData';
 import './analytics.css';
 
 const number = (value: number) => value.toLocaleString(undefined, {maximumFractionDigits: 1});
@@ -75,6 +76,7 @@ export default function Analytics({username, profilesLoading, profileError, onRe
           <label>Speed<select aria-label="Speed" value={effectiveSpeed} onChange={event => changeFilters(event.target.value, 'all')}><option value="all">All speeds</option>{speeds.map(value => <option key={value} value={value}>{titleCase(value)}</option>)}</select></label>
           <label>Time control<select aria-label="Time control" value={effectiveControl} onChange={event => changeFilters(effectiveSpeed, event.target.value)}><option value="all">All controls</option>{controls.map(value => <option key={value} value={value}>{value ? timeControl(value) : 'Unknown'}</option>)}</select></label>
         </div><p role="status" aria-live="polite">{number(graded)} graded moves{data.updated_at && <span>Updated {new Date(data.updated_at).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}</span>}</p></div>
+        <AnalyticsTakeaways key={scopeParams(insightScope).toString()} scope={insightScope} revision={revision}/>
         {!graded && <div className="analytics-empty"><p>No graded moves for this selection yet. Analyze a game to fill these graphs.</p><a className="back-link" href="#games">Go to your games <ArrowRight size={15}/></a></div>}
         <section className="analytics-section" aria-label="Performance Data">
           <PerformanceData data={summary} pillars={data.pillars}/>

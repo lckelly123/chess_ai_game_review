@@ -54,7 +54,7 @@ def snapshot(records=None):
     return {'contract_version': CONTRACT_VERSION, 'scope': {'username': 'alice', 'time_class': None, 'time_control': None},
             'analytics': {'opening': [], 'middlegame': [], 'endgame': []}, 'pillars': PILLARS,
             'definitions': {}, 'prompt': PROMPT.read_text(encoding='utf-8'),
-            'coverage': {'games': 2, 'graded_moves': 8, 'errors': 2, 'reviewed_errors': 2},
+            'coverage': {'games': 2, 'graded_moves': 8, 'errors': 2, 'reviewed_errors': 2, 'reviewed_middlegame_errors': 2},
             'source_games': [], 'records': records if records is not None else [record(), record('g2')]}
 
 
@@ -67,7 +67,8 @@ class MemoryStore:
 
 
 def report(records):
-    return {'tactical_insights': [], 'positional_insights': [{'title': 'Activity before precautions',
+    return {'takeaways': [{'primary_pillars': ['piece_play'], 'concepts': ['piece_coordination'],
+        'title': 'Activity before precautions', 'summary': 'Compare development with the need for precautions.',
         'finding': 'The inspected reviews describe delaying development for pawn moves.',
         'recommendation': 'Compare improving the least active piece with the need for a precaution.',
         'evidence': [{key: item[key] for key in ('game_id', 'move_number', 'player_color')} |
@@ -226,11 +227,14 @@ def test_investigation_compares_successes_without_fabricating_explanatory_eviden
         assert result['report'] == report(decisions[:2])
 
 
-def test_old_snapshot_is_rejected_before_any_model_call():
+@pytest.mark.parametrize('version', [None, 1])
+def test_old_snapshot_is_rejected_before_any_model_call(version):
     class OldStore(MemoryStore):
         def snapshot(self, run_id):
             value = super().snapshot(run_id)
             value.pop('contract_version')
+            if version is not None:
+                value['contract_version'] = version
             return value
     async def model(request):
         pytest.fail('An old snapshot must not make a model call with the new tool schema')
@@ -273,7 +277,7 @@ def test_loop_executes_multiple_searches_preserves_reasoning_and_accumulates_usa
     assert result['usage']['total_tokens'] == 480
     assert result['usage']['output_tokens_details']['reasoning_tokens'] == 60
     assert len(result['inspected']) == 2 and len(result['audit']) == 2
-    assert result['report']['positional_insights'][0]['evidence'][0]['game_id'] == 'run1'
+    assert result['report']['takeaways'][0]['evidence'][0]['game_id'] == 'run1'
 
 
 def test_invalid_search_can_be_corrected_and_unseen_evidence_cannot_complete():
@@ -311,7 +315,7 @@ def test_long_investigation_exceeds_old_search_and_context_limits(checkpointed):
             assert json.loads(request['input'][-1]['output'])['total_matches'] == 2
         if calls <= 30:
             return response(arguments=filters(), call_id=f'search_{calls}')
-        return response(body={'tactical_insights': [], 'positional_insights': []})
+        return response(body={'takeaways': []})
     graph = build_insight_graph(store=LargeStore(), model_call=model)
     assert graph.config['recursion_limit'] == GRAPH_RECURSION_LIMIT
     if checkpointed:
@@ -321,7 +325,7 @@ def test_long_investigation_exceeds_old_search_and_context_limits(checkpointed):
     assert result['model_calls'] == 31 and result['search_calls'] == 30
     assert len(result['audit']) == 30 and len(result['inspected']) == 2
     assert result['usage']['total_tokens'] == 31 * 160
-    assert result['report'] == {'tactical_insights': [], 'positional_insights': []}
+    assert result['report'] == {'takeaways': []}
 
 
 def test_retired_budget_environment_variables_cannot_restore_caps(monkeypatch):
@@ -336,7 +340,7 @@ def test_reused_studio_thread_clears_previous_evidence_and_optional_input_scope(
     async def model(request):
         contexts.append(json.loads(request['input'][1]['content']))
         assert len(request['input']) == 2
-        return response(body={'tactical_insights': [], 'positional_insights': []})
+        return response(body={'takeaways': []})
     async def run():
         graph = build_insight_graph(store=MemoryStore(), model_call=model).builder.compile(checkpointer=InMemorySaver())
         config = {'configurable': {'thread_id': 'reuse'}}
@@ -356,7 +360,7 @@ def test_studio_scope_does_not_leak_after_snapshot_preparation_fails():
     async def model(request):
         scope = json.loads(request['input'][1]['content'])['scope']
         assert scope == {'username': 'bob', 'time_class': None, 'time_control': None}
-        return response(body={'tactical_insights': [], 'positional_insights': []})
+        return response(body={'takeaways': []})
     async def run():
         graph = build_insight_graph(store=FailedStore(), model_call=model).builder.compile(checkpointer=InMemorySaver())
         config = {'configurable': {'thread_id': 'failed-then-new'}}
@@ -377,6 +381,9 @@ def seeded(db):
         db.save_game_statistics(game['id'], 'white', pgn_fingerprint(game['pgn']), {'timeline': [{
             'status': 'evaluated', 'cp': 50, 'mate': None, 'mate_winner': None,
             'fen': detail['positions'][-1]['fen'], 'ply': len(detail['moves'])}]})
+    with db.connection() as conn:
+        conn.execute("UPDATE game_moves SET phase_before='middlegame' WHERE coach_position_explanation IS NOT NULL")
+    db.analytics('alice', refresh=True)
     return games
 
 
@@ -398,11 +405,11 @@ def test_snapshot_matches_dashboard_and_survives_source_edits(test_db_url):
         assert data['analytics'][phase] == expected
     assert len(data['records']) == 8 and all(item['player_color'] == 'white' for item in data['records'])
     assert row['coverage']['reviewed_errors'] == 2
-    assert store.availability(scope)['reviewed_errors'] == 2
+    assert store.availability(scope)['reviewed_middlegame_errors'] == 2
     with db.connection() as conn:
         conn.execute("UPDATE game_moves SET coach_position_explanation='Changed' WHERE game_id=%s", (games[0]['id'],))
     assert store.snapshot(row['id']) == data
-    assert store.availability(Scope(username='alice', time_class='bullet').model_dump())['reviewed_errors'] == 0
+    assert store.availability(Scope(username='alice', time_class='bullet').model_dump())['reviewed_middlegame_errors'] == 0
     db.reset_analysis(games[0]['id'])
     assert store.get(row['id']) is None
     store.complete(row['id'], {'report': {}, 'usage': {}, 'audit': []})
@@ -459,15 +466,15 @@ def test_availability_and_start_require_complete_timelines_in_selected_scope(tes
     blitz_scope = Scope(username='alice', time_class='blitz', time_control='180').model_dump()
     with db.connection() as conn:
         conn.execute("UPDATE games SET time_class='blitz',time_control_raw='180' WHERE game_id=%s", (games[1]['id'],))
-    assert store.availability(all_scope)['reviewed_errors'] == 2
+    assert store.availability(all_scope)['reviewed_middlegame_errors'] == 2
     for scope, game in ((rapid_scope, games[0]), (blitz_scope, games[1])):
         data = store.prepare(scope, 'prompt')
         assert {item['game_id'] for item in data['records']} == {game['id']}
-        assert store.availability(scope)['reviewed_errors'] == data['coverage']['reviewed_errors'] == 1
+        assert store.availability(scope)['reviewed_middlegame_errors'] == data['coverage']['reviewed_middlegame_errors'] == 1
     with db.connection() as conn:
         conn.execute("UPDATE game_moves SET engine_final_position=NULL WHERE game_id=%s", (games[0]['id'],))
-    assert store.availability(rapid_scope)['reviewed_errors'] == 0
-    assert store.availability(all_scope)['reviewed_errors'] == 1
+    assert store.availability(rapid_scope)['reviewed_middlegame_errors'] == 0
+    assert store.availability(all_scope)['reviewed_middlegame_errors'] == 1
     with pytest.raises(ValueError, match='complete game timelines'):
         store.start(rapid_scope, str(uuid4()), 'prompt', InsightSettings())
 
@@ -477,7 +484,8 @@ def test_older_reports_stay_readable_but_old_snapshots_cannot_run(test_db_url):
     seeded(db)
     store = InsightStore(test_db_url)
     row, _ = store.start(Scope(username='alice').model_dump(), str(uuid4()), 'prompt', InsightSettings())
-    saved_report = report([item for item in store.snapshot(row['id'])['records'] if reviewed(item)])
+    saved_report = {'tactical_insights': [], 'positional_insights': [{'title': 'Legacy finding',
+        'finding': 'Saved cross-phase pattern.', 'recommendation': 'Compare candidate moves.', 'evidence': []}]}
     store.complete(row['id'], {'report': saved_report, 'usage': {}, 'audit': []})
     with db.connection() as conn:
         conn.execute("UPDATE multi_game_analysis SET input_snapshot=input_snapshot-'contract_version' WHERE id=%s", (row['id'],))
@@ -547,3 +555,53 @@ def test_report_requires_inspected_distinct_examples_and_rejects_extra_output():
         InsightReport.model_validate(report([record()])).validate_evidence({reference_key(record())})
     with pytest.raises(ValidationError):
         InsightReport.model_validate({**value, 'confidence': 'high'})
+
+
+@pytest.mark.parametrize('tags,is_error', [({'phase': 'opening'}, True), ({'phase': 'endgame'}, True), ({}, False)])
+def test_reviewed_non_middlegame_errors_and_successes_cannot_be_cited(tags, is_error):
+    records = [record(), record('g2'), record('ineligible', is_error=is_error, **tags)]
+    class MixedStore(MemoryStore):
+        def snapshot(self, run_id):
+            return snapshot(records)
+    async def model(request):
+        if len(request['input']) == 2:
+            return response(arguments=filters())
+        assert len(json.loads(request['input'][-1]['output'])['results']) == 3
+        return response(body=report(records))
+    with pytest.raises(Exception, match='unsupported evidence'):
+        asyncio.run(build_insight_graph(store=MixedStore(), model_call=model).ainvoke({'snapshot_id': 'mixed'}))
+
+
+@pytest.mark.parametrize('pillars,concepts', [(['pawns'], []), (['piece_play', 'piece_play'], []),
+    (['pawn_structures'], ['bishop_play']), ([], ['pawn_break']), (['piece_play'], ['bishop_play', 'bishop_play']),
+    (['piece_play'], ['invented_concept'])])
+def test_takeaway_classification_rejects_unknown_duplicates_and_wrong_pillars(pillars, concepts):
+    value = report([record(), record('g2')])
+    value['takeaways'][0].update(primary_pillars=pillars, concepts=concepts)
+    with pytest.raises(ValidationError):
+        InsightReport.model_validate(value)
+
+
+def test_takeaway_allows_broad_pillars_and_uncategorized_lessons_but_not_duplicate_evidence():
+    value = report([record(), record('g2')])
+    for pillars in ([], ['piece_play']):
+        value['takeaways'][0].update(primary_pillars=pillars, concepts=[])
+        assert InsightReport.model_validate(value)
+    with pytest.raises(ValueError, match='same decision'):
+        InsightReport.model_validate(report([record(), record()])).validate_evidence({reference_key(record())})
+    assert InsightReport.model_validate({'takeaways': []})
+
+
+def test_only_other_phase_errors_do_not_enable_middlegame_investigations(test_db_url):
+    db = Database(test_db_url)
+    seeded(db)
+    with db.connection() as conn:
+        conn.execute("UPDATE game_moves SET phase_before='opening'")
+    store = InsightStore(test_db_url)
+    scope = Scope(username='alice').model_dump()
+    data = store.prepare(scope, PROMPT.read_text())
+    assert data['coverage']['reviewed_errors'] == 2
+    assert data['coverage']['reviewed_middlegame_errors'] == 0
+    assert store.availability(scope) == {'reviewed_middlegame_errors': 0}
+    with pytest.raises(ValueError, match='middlegame error reviews'):
+        store.start(scope, str(uuid4()), PROMPT.read_text(), InsightSettings())

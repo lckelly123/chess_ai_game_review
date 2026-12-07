@@ -2,15 +2,22 @@
 
 Mode: Operate. Route: `#analytics`. Build path: code.
 
-Retain only the Opening, Middlegame, and Endgame performance views. Remove the
-older Tactical and Positional dashboard sections and their persisted summaries. Inherit the established pure-black canvas, DM Sans, soft white
+Performance Data retains only the Opening, Middlegame, and Endgame views. The
+older Tactical and Positional dashboard sections and their persisted summaries
+are removed. Inherit the established pure-black canvas, DM Sans, soft white
 text, muted sky blue, and fine rules. Legacy Lessons bookmarks resolve to
-Analytics. Coach investigations, datasets, saved coaching and reports remain
-unchanged. This is a local extension of the existing surface.
+Analytics. Saved coaching and legacy reports remain readable. Middlegame
+takeaways extend this surface without changing its visual identity.
 
 ## Direction contract
 
 - Heading and manual refresh, then speed and exact time-control selectors.
+- Middlegame takeaways above Performance Data show the newest completed takeaway
+  report for the exact selected player, speed, and time control. Each collapsed
+  native disclosure shows its title and summary; expansion reveals pillar/concept
+  labels, finding, recommendation, and supporting examples. The shared saved-report
+  renderer retains unboxed DM Sans prose, fine dividers, and a 75ch reading width.
+  A local timestamp and Open Coach’s insight link connect it to the saved response.
 - Performance Data: three bordered phase panels. Opening has accuracy bars by
   family; Middlegame has six native accordion pillars covering 23 subconcepts,
   with the parent accuracy marked on each subconcept bar; Endgame has seven
@@ -58,9 +65,25 @@ engine/model calls. Read saved summaries every ten seconds while visible. Loadin
 no-account, no-analysis and error/retry states remain explicit; refresh failures
 retain the last loaded summary.
 
+Takeaways read saved investigations independently of phase summaries and refresh
+while an investigation is active. Loading, unavailable/retry, no saved takeaways,
+and completed-without-supported-pattern states are explicit. Exact scope matching
+never substitutes a report from another player or filter selection. Opening the
+insight screen, page loads, refreshes, and polling do not start generation; Run
+analysis or Run again on the insight screen is explicit. The phase-performance
+input statistics and decision-search contract remain unchanged.
+
 ## Quality bar
 
 Keep the phase layout usable at 1440, 390 and 320 pixels with no page-level horizontal overflow.
 Accordion expansion, keyboard controls, endgame selection, filters, refresh
 failure and empty states were exercised. Accuracy, samples, errors and distinct
 games remain inspectable. Synthetic data stays in browser test fixtures only.
+
+The scoped takeaway addition received **SHIP**, with no material UI issues.
+Browser review verified keyboard disclosures, evidence links, legacy reading,
+exact scope, one explicit start with no automatic generation, and no overflow at
+320px or 390px. Validation passed: 117 frontend tests, 64 targeted backend tests,
+and the frontend build. Captures: `.impeccable/review/analytics-desktop.png` and
+`.impeccable/review/analytics-mobile.png`; the shared report renderer is also
+captured in `desktop.png`, `mobile.png`, and `mobile-320.png` in that directory.

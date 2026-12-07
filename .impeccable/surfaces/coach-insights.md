@@ -3,7 +3,8 @@
 Mode: Operate / Read. Routes: `#analytics` (launcher),
 `#analytics/insights` (history), `#analytics/insights/:id` (saved response).
 Build path: code. Targets: `frontend/src/CoachInsights.tsx`,
-`frontend/src/InsightLauncher.tsx`, `frontend/src/insights.css`, and
+`frontend/src/InsightLauncher.tsx`, `frontend/src/AnalyticsTakeaways.tsx`,
+`frontend/src/InsightSection.tsx`, `frontend/src/insights.css`, and
 `frontend/src/insightsData.ts`; integrated by `Analytics.tsx` and `App.tsx`.
 
 ## Direction contract
@@ -15,11 +16,15 @@ Refresh and opens the insight screen without generating anything; selected playe
 speed, and exact time control determine the investigation scope.
 
 The screen begins with Back to analytics, the title and Run analysis action (Run
-again for a saved response), then
-player, scope, coverage, and a local timestamp. Tactical and positional findings
-form separate unboxed reading sections. Each finding pairs its explanation with
-“Try this in your next game” and a native Supporting examples disclosure. Dated
-history follows the report, with current selection and written run status.
+again for a saved response), then player, scope, coverage, and a local timestamp.
+New reports contain middlegame takeaways. Each native disclosure starts collapsed
+with a title and one-sentence summary; expanding it reveals the focus pillars,
+concepts, finding, “Try this in your next game” recommendation, and a nested
+Supporting examples disclosure. Analytics shows the newest completed takeaway
+report for the exact selected player, speed, and time control above Performance
+Data, using the same renderer as the saved response. Older tactical and positional
+reports retain their separate unboxed sections. Dated history follows the saved
+report, with current selection and written run status.
 
 ## Implemented presentation
 
@@ -43,13 +48,20 @@ focus on entry.
 
 Opening the screen is navigation only. Starting or rerunning from the screen is
 explicit and disables duplicate submission while the request is pending. The
-screen explains unavailable saved error reviews and links to an active investigation
+screen explains unavailable saved middlegame error reviews and links to an active investigation
 instead of permitting another start.
 Queued/running responses show durable progress and allow leaving the screen;
 history and the selected response are polled while work is active. Loading,
 refreshing, and revisiting saved results do not generate a new report. Failure
 and interruption states retain access to previous responses. A completed empty
 report explains insufficient support without claiming mistakes are absent.
+
+Availability counts reviewed middlegame errors. Each new takeaway contains
+`primary_pillars`, `concepts`, `title`, `summary`, `finding`, `recommendation`, and
+`evidence`; final evidence requires at least two distinct inspected middlegame
+errors with saved explanations. Successful decisions remain available to challenge
+the investigation's hypotheses, but are not final citations. Phase-performance
+input statistics and the four-filter decision-search contract are unchanged.
 
 Saved response scope determines Back to analytics and Run again. The return URL
 retains the saved player and speed/control filters, including when another
@@ -59,13 +71,13 @@ Replay offers Back to insight. History links retain each response's own scope.
 
 ## Finish evidence
 
-The finish reviewer scored both listed corrections resolved: preserve the saved
-player on return, and replace opaque evidence identifiers with opponent and
-date/time. The reviewer disposition was **ship** for that correction list.
-Browser checks confirmed a single explicit generation POST, no generation on
-refresh, usable scoped replay links, mobile layout without horizontal overflow,
-and restoring the response's player when another account was remembered.
-Review captures: `.impeccable/review/desktop.png`, `mobile.png`,
-`analytics-desktop.png`, and `analytics-mobile.png`.
+The finish reviewer disposition is **SHIP** for this scoped takeaway addition,
+with no material UI issues. Browser checks confirmed keyboard disclosure toggles,
+evidence URLs, legacy report reading, exact scope matching, one explicit generation
+POST and no automatic generation, and no horizontal overflow at 320px or 390px.
+The saved-player return behavior and opponent/date evidence labels remain intact.
+Validation passed: 117 frontend tests, 64 targeted backend tests, and the frontend
+build. Review captures: `.impeccable/review/desktop.png`, `mobile.png`,
+`mobile-320.png`, `analytics-desktop.png`, and `analytics-mobile.png`.
 
 These are local surface decisions; they add no global design-system rule.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {analyticsHref, analyticsPlayer, evidenceHref, evidencePly, insightHref, readInsightRoute, scopeParams} from '../src/insightsData.ts';
+import {analyticsHref, analyticsPlayer, evidenceHref, evidencePly, insightHref, latestTakeawayRun, readInsightRoute, reportSections, scopeParams} from '../src/insightsData.ts';
 
 test('insight navigation round trips player and exact time-control scope', () => {
   const scope = {username: 'alice', time_class: 'blitz', time_control: '180+2'};
@@ -27,4 +27,25 @@ test('evidence resolves recorded move numbers and colors even with a custom star
   assert.equal(query.get('return'), '#analytics/insights/run-1?username=alice');
   assert.equal(query.get('move'), '18');
   assert.equal(query.get('color'), 'black');
+});
+
+test('new takeaways and saved legacy reports remain readable without changing their content', () => {
+  const takeaway = {title: 'Timing a pawn break', summary: 'Consider pawn breaks before piece maneuvers.'};
+  assert.deepEqual(reportSections({takeaways: [takeaway]}), [{title: 'Middlegame takeaways', items: [takeaway]}]);
+  const legacy = {title: 'A saved tactical finding'};
+  assert.deepEqual(reportSections({tactical_insights: [legacy], positional_insights: []}), [
+    {title: 'Tactical insights', items: [legacy]}, {title: 'Positional insights', items: []},
+  ]);
+});
+
+test('Analytics selects the newest completed takeaway report for the exact player and controls', () => {
+  const scope = {username: 'alice', time_class: 'rapid', time_control: '600'};
+  const run = {id: 'older', status: 'completed', scope, created_at: '2026-12-01', report: {takeaways: [{title: 'Prior finding'}]}};
+  const empty = {...run, id: 'empty', created_at: '2026-12-02', report: {takeaways: []}};
+  const runs = [run, {...run, id: 'legacy', created_at: '2026-12-03', report: {tactical_insights: [], positional_insights: []}},
+    {...run, id: 'active', status: 'running', created_at: '2026-12-04'}, empty,
+    ...[{username: 'bob'}, {time_class: null}, {time_control: '300'}].map(change => ({...run, scope: {...scope, ...change}, created_at: '2026-12-05'}))];
+  assert.equal(latestTakeawayRun(runs, scope), empty);
+  assert.equal(latestTakeawayRun(runs, {...scope, time_control: '180'}), undefined);
+  assert.equal(runs[0], run);
 });
