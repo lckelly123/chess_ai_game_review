@@ -23,6 +23,31 @@ x-coach-environment: &coach-environment
   LANGSMITH_WORKSPACE_ID: "${LANGSMITH_WORKSPACE_ID:-}"
 
 services:
+  positions:
+    profiles: ["positions"]
+    image: "${COMPOSE_PROJECT_NAME:-chess_ai_game_review}-positions"
+    build:
+      context: .
+      target: positions
+    pull_policy: never
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: chess
+      PGDATABASE: chess_study
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSITIONS_STATE_DIR: /data/positions
+    volumes:
+      - positions-data:/data/positions
+      - type: bind
+        source: "${CHESSBENCH_DATA_DIR:-./data}"
+        target: /input
+        read_only: true
+    init: true
+    stop_grace_period: 30s
   db:
     image: postgres:18-bookworm
     environment:
@@ -85,3 +110,4 @@ services:
 volumes:
   postgres-data:
   studio-data:
+  positions-data:

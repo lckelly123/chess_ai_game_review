@@ -31,4 +31,26 @@ RUN pip install --no-cache-dir 'pytest>=8,<10'
 USER app
 CMD ["python", "-m", "pytest", "backend/tests", "-q", "-p", "no:cacheprovider"]
 
+# Independent offline worker; no frontend, model runtime, or Stockfish needed.
+FROM python:3.13-slim-bookworm AS positions
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 POSITIONS_STATE_DIR=/data/positions
+WORKDIR /app
+COPY backend/requirements-positions.txt ./
+RUN pip install --no-cache-dir -r requirements-positions.txt \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid app --no-create-home app \
+    && mkdir -p /data/positions /app/backend && chown app:app /data/positions
+COPY backend/__init__.py ./backend/
+COPY backend/position_search/ ./backend/position_search/
+USER app
+ENTRYPOINT ["python", "-m", "backend.position_search"]
+CMD ["status"]
+
+FROM positions AS positions-test
+USER root
+RUN pip install --no-cache-dir pytest==9.2.0
+USER app
+ENTRYPOINT ["python", "-m", "pytest"]
+CMD ["backend/position_search/tests", "-q", "-p", "no:cacheprovider"]
+
 FROM backend AS app
