@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Clock3, Code2, ChartNoAxesColumn, LoaderCircle, Search, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Clock3, Code2, ChartNoAxesColumn, LoaderCircle, Search, Target, UserRound } from 'lucide-react';
 import { BrandKnight } from './Board';
 import Replay from './Replay';
 import GameAnalysisAction from './GameAnalysisAction';
 import Analytics from './Analytics';
+import Practice from './Practice';
+import usePositionSearch from './usePositionSearch';
 import CoachInsights from './CoachInsights';
 import { analyticsPlayer, evidencePly, readInsightRoute } from './insightsData';
 import { api, perspective, readStored, timeControl } from './types';
@@ -32,6 +34,8 @@ export default function App() {
   const [insightRoute, setInsightRoute] = useState(() => readInsightRoute(window.location.hash));
   const [analyticsOpen, setAnalyticsOpen] = useState(() => /^#analytics(?:[/?]|$)/.test(window.location.hash) || ['#lessons', '#lessons/multi-game'].includes(window.location.hash));
   const [devOpen, setDevOpen] = useState(() => window.location.hash === '#dev');
+  const [practiceOpen, setPracticeOpen] = useState(() => window.location.hash === '#practice');
+  const positionSearch = usePositionSearch();
   const [detail, setDetail] = useState<GameDetail | null>(null);
   const [search, setSearch] = useState('');
   const [speed, setSpeed] = useState('all');
@@ -42,7 +46,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const gameListRef = useRef<HTMLUListElement>(null);
   const libraryPosition = useRef({ page: 0, list: 0, game: '' });
-  const wasOutsideLibrary = useRef(!!replayRoute || analyticsOpen || devOpen);
+  const wasOutsideLibrary = useRef(!!replayRoute || analyticsOpen || devOpen || practiceOpen);
   const reloadLibraryRef = useRef(reloadLibrary);
   reloadLibraryRef.current = reloadLibrary;
   const selectAccountRef = useRef(selectAccount);
@@ -78,6 +82,7 @@ export default function App() {
       setReplayRoute(readReplayRoute()); setAnalyticsOpen(/^#analytics(?:[/?]|$)/.test(window.location.hash));
       setInsightRoute(readInsightRoute(window.location.hash));
       setDevOpen(window.location.hash === '#dev');
+      setPracticeOpen(window.location.hash === '#practice');
     };
     navigate();
     window.addEventListener('hashchange', navigate);
@@ -85,7 +90,7 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (replayRoute || analyticsOpen || devOpen) {
+    if (replayRoute || analyticsOpen || devOpen || practiceOpen) {
       window.scrollTo(0, 0);
       if (replayRoute) workspaceRef.current?.focus({ preventScroll: true });
     } else if (wasOutsideLibrary.current) {
@@ -96,9 +101,9 @@ export default function App() {
       }
       window.scrollTo(0, libraryPosition.current.page);
     }
-    wasOutsideLibrary.current = !!replayRoute || analyticsOpen || devOpen;
-    document.title = devOpen ? 'Chess study — Dev' : insightRoute ? 'Chess study — Coach’s insight' : analyticsOpen ? 'Chess study — Analytics' : replayRoute ? 'Chess study — Game replay' : 'Chess study — Your game library';
-  }, [replayRoute, analyticsOpen, devOpen, insightRoute]);
+    wasOutsideLibrary.current = !!replayRoute || analyticsOpen || devOpen || practiceOpen;
+    document.title = devOpen ? 'Chess study — Dev' : practiceOpen ? 'Chess study — Practice' : insightRoute ? 'Chess study — Coach’s insight' : analyticsOpen ? 'Chess study — Analytics' : replayRoute ? 'Chess study — Game replay' : 'Chess study — Your game library';
+  }, [replayRoute, analyticsOpen, devOpen, insightRoute, practiceOpen]);
 
   useEffect(() => {
     if (!replayRoute) { setDetail(null); setDetailError(''); setDetailLoading(false); return; }
@@ -128,19 +133,24 @@ export default function App() {
   return <>
     <header className="site-header"><a className="wordmark" href="#games" aria-label="Chess study home"><span className="brand-piece"><BrandKnight/></span>Chess <span>study</span></a>
       <nav className="primary-nav" aria-label="Main navigation">
-        <a href="#games" aria-current={!analyticsOpen && !devOpen ? 'page' : undefined}><BookOpen size={16}/> <span>Your game library</span></a>
+        <a href="#games" aria-current={!analyticsOpen && !devOpen && !practiceOpen ? 'page' : undefined}><BookOpen size={16}/> <span>Your game library</span></a>
         <a href="#analytics" aria-current={analyticsOpen ? 'page' : undefined} onClick={() => {
-          if (!replayRoute && !analyticsOpen && !devOpen) libraryPosition.current = {...libraryPosition.current, page: window.scrollY, list: gameListRef.current?.scrollTop || 0};
+          if (!replayRoute && !analyticsOpen && !devOpen && !practiceOpen) libraryPosition.current = {...libraryPosition.current, page: window.scrollY, list: gameListRef.current?.scrollTop || 0};
         }}><ChartNoAxesColumn size={17}/> Analytics</a>
+        <a href="#practice" aria-current={practiceOpen ? 'page' : undefined} onClick={() => {
+          if (!replayRoute && !analyticsOpen && !devOpen && !practiceOpen) libraryPosition.current = {...libraryPosition.current, page: window.scrollY, list: gameListRef.current?.scrollTop || 0};
+        }}><Target size={17}/> Practice</a>
       </nav>
       <div className="header-tools"><a className="dev-tab" href="#dev" aria-current={devOpen ? 'page' : undefined} onClick={() => {
-        if (!replayRoute && !analyticsOpen && !devOpen) libraryPosition.current = {...libraryPosition.current, page: window.scrollY, list: gameListRef.current?.scrollTop || 0};
+        if (!replayRoute && !analyticsOpen && !devOpen && !practiceOpen) libraryPosition.current = {...libraryPosition.current, page: window.scrollY, list: gameListRef.current?.scrollTop || 0};
       }}><Code2 size={16}/>Dev</a><button className="account-button" onClick={() => setAccountOpen(true)} aria-label={username ? `Account settings for ${username}` : 'Add your Chess.com account'}
         aria-haspopup="dialog" aria-expanded={accountOpen}><UserRound size={17}/><span>{username || 'Account'}</span><ChevronDown size={14}/></button></div>
     </header>
     {accountOpen && <AccountDialog username={username} profiles={profiles} onSave={saveAccount} onClose={() => setAccountOpen(false)}/>}
     <main className={`app-layout ${replayRoute ? 'replay-layout' : 'library-layout'}`}>
-      {devOpen ? <Dev/> : insightRoute ? <CoachInsights key={`${insightRoute.id}:${insightRoute.scope.username || username}:${insightRoute.scope.time_class}:${insightRoute.scope.time_control}:${revision}`}
+      {devOpen ? <Dev/> : practiceOpen ? <Practice session={positionSearch.session} onSelect={positionSearch.select}
+        onRetry={() => { if (positionSearch.session) void positionSearch.search(positionSearch.session.source); }}/>
+      : insightRoute ? <CoachInsights key={`${insightRoute.id}:${insightRoute.scope.username || username}:${insightRoute.scope.time_class}:${insightRoute.scope.time_control}:${revision}`}
         scope={{...insightRoute.scope, username: insightRoute.scope.username || username}} runId={insightRoute.id}/>
       : analyticsOpen ? <Analytics key={`${username}:${revision}`} username={username} profilesLoading={profilesLoading}
         profileError={profileError} onRetryProfiles={reloadLibrary}/>
@@ -186,7 +196,8 @@ export default function App() {
         <nav className="replay-navigation" aria-label="Game navigation"><a className="back-link" href={replayRoute.returnTo}><ArrowLeft size={17}/>
           {replayRoute.returnTo === '#games' ? 'Back to games' : 'Back to insight'}</a></nav>
         {detailError ? <div className="workspace-loading" role="alert"><CircleAlert size={28}/><h1>Could not open this game</h1><p>{detailError}</p><button className="secondary-button" onClick={() => setRevision(r => r + 1)}>Try again</button></div> : detailLoading || !detail || detail.id !== replayRoute.id ? <div className="workspace-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Setting up the board…</p></div> : <Replay key={`${detail.id}:${replayRoute.username}:${replayRoute.move}:${replayRoute.color}`} game={detail} username={replayRoute.username}
-          initialPly={evidencePly(detail.moves, replayRoute.move, replayRoute.color)}/>}
+          initialPly={evidencePly(detail.moves, replayRoute.move, replayRoute.color)}
+          onFindSimilar={(position, flipped) => { void positionSearch.search({position, flipped}); window.location.hash = '#practice'; }}/>}
       </div>}
     </main>
   </>;

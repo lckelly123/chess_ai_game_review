@@ -77,6 +77,10 @@ services:
       PGDATABASE: chess_study
       PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       CHESSCOM_USER_AGENT: "${CHESSCOM_USER_AGENT:-ChessStudy/0.1 (local game library)}"
+      POSITIONS_STATE_DIR: /data/positions
+    volumes:
+      # Tantivy readers acquire a lock file even for read-only searches.
+      - positions-data:/data/positions
     init: true
     restart: unless-stopped
     stop_grace_period: 15s

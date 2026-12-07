@@ -42,11 +42,16 @@ For a SQL session inside Docker:
 docker compose exec db psql -U chess -d chess_study
 ```
 
-## Offline position similarity corpus
+## Position similarity and Practice
 
 The optional `positions` Docker worker imports unique FENs into a two-column
 PostgreSQL table, generates CSSLab-derived features in a separate step, and
-builds a local search index. It is backend-only and runs only when invoked.
+builds a local search index. These preparation jobs run only when invoked.
+In a game review, **Find similar positions** beneath Position concepts opens
+**Practice** with the displayed position. Browse up to 30 ranked matches using
+the arrows under the board, with their raw similarity scores. The original
+position remains the search reference. The app uses the existing index through
+a read-only endpoint and does not start ingestion, engine, or coaching work.
 See [position ingestion, download, and search commands](backend/position_search/README.md).
 
 ## Development on Windows
