@@ -11,6 +11,8 @@ from .encoding import ENCODER_VERSION, canonical_fen, encode, feature_tokens
 from .jobs import atomic_json, progress
 
 INDEX_VERSION = "tantivy-bm25-v1"
+# Rounded p99 of top-30 results for the 1,000-query calibration sample.
+SIMILARITY_SCORE_CEILING = 210.0
 
 
 def feature_revision(state_dir: Path):
@@ -86,14 +88,17 @@ def search_index(fen: str, state_dir: Path, *, limit=10, include_self=False, ide
         ])
     searcher = index.searcher()
     hits = searcher.search(query, limit=limit, count=False).hits
-    results = [{"rank": rank, "fen": searcher.doc(address)["fen"][0], "score": score}
+    # Normalize only after ranking: capped scores must not reorder the hits.
+    results = [{"rank": rank, "fen": searcher.doc(address)["fen"][0],
+                "score": min(1.0, max(0.0, score / SIMILARITY_SCORE_CEILING)), "raw_score": score}
                for rank, (score, address) in enumerate(hits, 1)]
     return {"query_fen": fen, "engine": INDEX_VERSION, "indexed": manifest["documents"],
+            "score_normalization": {"method": "linear", "ceiling": SIMILARITY_SCORE_CEILING},
             "built_at": manifest["built_at"], "results": results}
 
 
 def search_reference(store, fen, *, limit=10, include_self=False):
-    """Small-corpus baseline using rank_bm25, with the same persisted tokens."""
+    """Raw diagnostic baseline; its BM25 convention has no calibrated 0-1 scale."""
     from rank_bm25 import BM25Okapi
     if store.stats()["encoded"] > 10000:
         raise ValueError("Reference search is limited to 10,000 positions; use the Tantivy index for large corpora")

@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
-from backend.position_search import routes
+from backend.position_search import routes, search
 from backend.position_search.encoding import canonical_fen, encode
 from backend.position_search.search import build_index
 
@@ -61,16 +61,42 @@ def test_search_returns_top_30_in_score_order_and_excludes_normalized_self(posit
     assert response.status_code == 200
     result = response.json()
     assert result["query_fen"] == chess.STARTING_FEN
+    assert result["score_normalization"] == {"method": "linear", "ceiling": 210.0}
     matches = result["results"]
     assert len(matches) == 30
     assert [match["rank"] for match in matches] == list(range(1, 31))
     assert [match["score"] for match in matches] == sorted((match["score"] for match in matches), reverse=True)
+    assert [match["raw_score"] for match in matches] == sorted((match["raw_score"] for match in matches), reverse=True)
     assert len({match["fen"] for match in matches}) == 30
     assert all(match["fen"] != chess.STARTING_FEN for match in matches)
     for match in matches:
+        assert 0 <= match["score"] <= 1
+        assert match["score"] == pytest.approx(min(match["raw_score"] / 210, 1))
         board = chess.Board(match["fen"])
         expected = chess.square_name(board.king(board.turn)) if board.is_check() else None
         assert match["check_square"] == expected
+
+
+def test_capped_scores_keep_the_original_retrieval_order(position_search, monkeypatch):
+    client, _, _ = position_search
+    before = client.get("/api/positions/similar", params={"fen": chess.STARTING_FEN}).json()["results"]
+    original_encode = search.encode
+
+    def boosted_query(fen):
+        features = original_encode(fen)
+        return {**features, "tokens": features["tokens"] * 100}
+
+    # Boosting every query token equally preserves raw ranking while exercising
+    # a real Tantivy result set whose normalized scores all hit the ceiling.
+    monkeypatch.setattr(search, "encode", boosted_query)
+    response = client.get("/api/positions/similar", params={"fen": chess.STARTING_FEN})
+    assert response.status_code == 200
+    matches = response.json()["results"]
+    assert len(matches) == 30
+    assert all(match["raw_score"] > 210 and match["score"] == 1 for match in matches)
+    assert len({match["raw_score"] for match in matches}) > 1
+    assert [match["fen"] for match in matches] == [match["fen"] for match in before]
+    assert [match["raw_score"] for match in matches] == sorted((match["raw_score"] for match in matches), reverse=True)
 
 
 @pytest.mark.parametrize("fen", ["not a fen", "8/8/8/8/8/8/8/8 w - - 0 1", "x" * 201])

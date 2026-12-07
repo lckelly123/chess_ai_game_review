@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './types';
 import type { Position } from './types';
 
-export type SimilarPosition = { rank: number; fen: string; score: number; check_square: string | null };
+export type SimilarPosition = {
+  rank: number; fen: string;
+  /** Linear 0–1 score returned by the API; already normalized. */
+  score: number;
+  raw_score: number;
+  check_square: string | null;
+};
 export type PositionSearchSource = { position: Position; flipped: boolean };
 export type PositionSearchSession = {
   source: PositionSearchSource;
