@@ -1,7 +1,33 @@
-# Offline position similarity
+# Position similarity
 
-Backend-only commands for a corpus of unique chess positions. Nothing runs on
-web-app startup, and no UI or HTTP endpoints are added.
+Offline commands prepare a corpus of unique chess positions. The app's Practice
+tab browses the top 30 matches through a read-only HTTP endpoint. Importing,
+encoding, and indexing remain explicit CLI operations; the web app does not
+start them automatically.
+
+## Browse from a game review
+
+Select **Find similar positions** beneath Position concepts to open **Practice**.
+The board initially shows the exact position displayed when you clicked,
+including candidate and variation positions, in the same orientation. The arrows
+below the board browse up to 30 matches in score order. The original remains the
+search reference and is accessible before match 1 or via **Original position**.
+Scores are raw BM25 retrieval scores, not percentages; higher is more similar.
+The exact normalized query FEN is excluded from the ranked results.
+
+`GET /api/positions/similar?fen=<full FEN>` always limits retrieval to 30 matches.
+Invalid positions return 422; an unavailable database or missing/stale index
+returns 503. No engine or coaching work is started. Results and the selected rank
+remain available when switching tabs during the current app session; reloading
+starts with an empty Practice view.
+
+Compose shares `positions-data` with the app at `/data/positions`. The mount must
+be writable because Tantivy acquires a reader lock file; the endpoint does not
+modify corpus rows, features, or index documents. Rebuild the app image after
+updating to install its Tantivy dependency. For local
+Python runs, set `POSITIONS_STATE_DIR` to the same directory used by the CLI and
+connect to the same corpus database. Build an index using the commands below
+before searching.
 
 ## Storage and the two ingestion phases
 

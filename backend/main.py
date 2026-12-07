@@ -23,6 +23,7 @@ from .importer import ChessComImporter
 from .game_analysis import GameAnalysisService, analyze_game_move, create_game_analysis_router
 from .lessons import lesson_analytics
 from .practice import create_practice_router
+from .position_search.routes import create_position_search_router
 from .multi_game.service import MultiGameService, create_multi_game_router
 from .insights.service import InsightService, create_insight_router
 from .insights.storage import InsightStore
@@ -80,6 +81,7 @@ def create_app(database_url: str | None = None, transport=None, *, coach_factory
     app.include_router(create_preparation_router())
     app.include_router(create_game_analysis_router())
     app.include_router(create_practice_router())
+    app.include_router(create_position_search_router())
     app.include_router(create_multi_game_router())
     app.include_router(create_insight_router())
     app.include_router(create_dev_router(coach_lock))

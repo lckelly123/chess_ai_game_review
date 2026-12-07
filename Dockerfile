@@ -16,7 +16,7 @@ COPY backend/requirements.lock backend/requirements-studio.txt ./
 RUN pip install --no-cache-dir -r requirements-studio.txt \
     && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --no-create-home app \
-    && mkdir -p /data /app/.langgraph_api && chown app:app /data /app/.langgraph_api
+    && mkdir -p /data/positions /app/.langgraph_api && chown app:app /data /data/positions /app/.langgraph_api
 COPY backend/ ./backend/
 COPY langgraph.json ./
 COPY --from=frontend /build/dist ./frontend/dist/

@@ -8,7 +8,7 @@ import PracticeCard from './PracticeCard';
 import { useReviewPractice } from './useReviewPractice';
 import { useMovePreview } from './useMovePreview';
 import { needsPractice } from './reviewPractice';
-import type { CoachResponse, EngineReview, GameAnalysis, GameDetail } from './types';
+import type { CoachResponse, EngineReview, GameAnalysis, GameDetail, Position } from './types';
 import { api, perspective, readStored, store } from './types';
 import { AUTOPLAY_TURN_MS, replayStops, replayNavigation, restoreReplay } from './replayNavigation';
 import { visibleCandidate, type CandidateSelection } from './boardAnnotations';
@@ -23,7 +23,9 @@ const coachModelLabel = (model: string) => COACH_MODELS.find(option => option.va
 const VARIATION_STEP_MS = 1000;
 type VariationPlayback = { sequence: PvSequence; step: number; gamePly: number; responseId: string; ownerUci: string };
 
-export default function Replay({ game, username, initialPly }: { game: GameDetail; username: string; initialPly?: number }) {
+export default function Replay({ game, username, initialPly, onFindSimilar }: {
+  game: GameDetail; username: string; initialPly?: number; onFindSimilar: (position: Position, flipped: boolean) => void;
+}) {
   const player = perspective(game, username);
   const color = player.isWhite ? 'white' : 'black';
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(() => game.engine_analyses?.[color] ?? null);
@@ -311,7 +313,8 @@ export default function Replay({ game, username, initialPly }: { game: GameDetai
           </nav>}
         </div>
         <PositionConcepts concepts={engineReview?.position_concepts} move={playedMove} phase={position.phase}
-          endgameType={position.endgame_type} concealed={practice.inPractice} status={analysis?.concept_status}/>
+          endgameType={position.endgame_type} concealed={practice.inPractice} status={analysis?.concept_status}
+          onFindSimilar={() => { dispatch({type: 'pause'}); onFindSimilar(shownPosition, flipped); }}/>
         </div>
       </aside>
     </div>
