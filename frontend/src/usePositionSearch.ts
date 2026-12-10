@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './types';
-import type { Position } from './types';
+import { positionSearchUrl, type PositionSearchSource } from './positionSearch';
 
 export type SimilarPosition = {
   rank: number; fen: string;
-  /** Linear 0–1 score returned by the API; already normalized. */
+  /** Combined concept (70%) and structural (30%) relevance, on a 0–1 scale. */
   score: number;
+  concept_score: number;
+  structure_score: number;
   raw_score: number;
   check_square: string | null;
 };
-export type PositionSearchSource = { position: Position; flipped: boolean };
 export type PositionSearchSession = {
   source: PositionSearchSource;
   matches: SimilarPosition[];
@@ -24,14 +25,16 @@ export default function usePositionSearch() {
   useEffect(() => () => pending.current?.abort(), []);
 
   async function search(source: PositionSearchSource) {
+    const url = positionSearchUrl(source);
+    if (!url) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    // Keep the exact displayed FEN, including counters, even though retrieval normalizes it.
-    const captured = {position: {...source.position}, flipped: source.flipped};
+    // Capture the original game position so navigation cannot change an in-flight search.
+    const captured = {...source, position: {...source.position}, concepts: [...source.concepts]};
     setSession({source: captured, matches: [], index: 0, status: 'loading', error: ''});
     try {
-      const response = await api<{results: SimilarPosition[]}>(`/api/positions/similar?fen=${encodeURIComponent(captured.position.fen)}`,
+      const response = await api<{results: SimilarPosition[]}>(url,
         {signal: controller.signal});
       if (!controller.signal.aborted) setSession({source: captured, matches: response.results.slice(0, 30), index: 0, status: 'ready', error: ''});
     } catch (error) {

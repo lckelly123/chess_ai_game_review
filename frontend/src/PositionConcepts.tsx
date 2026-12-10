@@ -17,10 +17,11 @@ const endgameLabels: Record<EndgameType, string> = {
   bishop: 'Bishop endgame', knight: 'Knight endgame', queen_rook: 'Queen and rook endgame', other: 'Other endgame',
 };
 
-export default function PositionConcepts({concepts, move, phase, endgameType, concealed, status, onFindSimilar}: {
+export default function PositionConcepts({concepts, move, phase, endgameType, concealed, status, canFindSimilar, onFindSimilar}: {
   concepts?: string[] | null; move?: Move; phase?: Position['phase']; concealed: boolean;
   endgameType?: EndgameType | null;
   status?: GameAnalysisSummary['concept_status'];
+  canFindSimilar: boolean;
   onFindSimilar: () => void;
 }) {
   const id = useId();
@@ -45,6 +46,8 @@ export default function PositionConcepts({concepts, move, phase, endgameType, co
     : visible && !endgame && concepts && concepts.length > 0 ? <ol className="concept-list" aria-label="Concepts in order of relevance">
       {concepts.map(concept => <li key={concept}>{conceptLabels[concept] ?? concept.replaceAll('_', ' ')}</li>)}
     </ol> : <p className="concept-placeholder">{message}</p>}
-    <button type="button" className="find-similar-button" onClick={onFindSimilar}>Find similar positions</button>
+    <button type="button" className="find-similar-button" disabled={!canFindSimilar}
+      title={canFindSimilar ? 'Find matches for this original game position' : 'Requires saved concepts for the original middlegame position'}
+      onClick={onFindSimilar}>Find similar positions</button>
   </section>;
 }

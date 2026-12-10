@@ -24,6 +24,8 @@ docker compose down
 
 Games and coach feedback are stored in PostgreSQL's `postgres-data` named volume and survive ordinary container recreation and `docker compose down`. **`docker compose down -v` deletes the named volumes.** PostgreSQL is reachable only on the Compose network by default. The opening screen is the game library. The frontend remembers the selected player and each game's replay position in the browser. This is a single-user local application: the app port binds to loopback by default, and there is no app authentication. Do not expose it publicly without adding access controls.
 
+Automatic sync preserves saved analysis, coaching, concepts, practice, and reports when Chess.com changes PGN links, headers, comments, clocks, or formatting. Only a changed starting position, played mainline, or game result invalidates the game's analysis. Existing saved identities are upgraded transactionally on startup without rerunning analysis.
+
 Set `PORT`, `STUDIO_PORT`, or a descriptive `CHESSCOM_USER_AGENT` in `.env` as needed. Both published ports bind to loopback; if you change `STUDIO_PORT`, use that port in Studio's `baseUrl`. The `db` service runs PostgreSQL 18; the app and Studio wait for its health check before starting. Studio uses the database for analytics investigations; the app initializes its schema. Studio keeps its development threads and checkpoints in the separate `studio-data` volume, which survives ordinary restarts and `docker compose down`. Rebuild with the usual command after code or dependency changes so both services use the same updated graph.
 
 ### Relational analytics storage
@@ -44,14 +46,16 @@ docker compose exec db psql -U chess -d chess_study
 
 ## Position similarity and Practice
 
-The optional `positions` Docker worker imports unique FENs into a two-column
-PostgreSQL table, generates CSSLab-derived features in a separate step, and
+The optional `positions` Docker worker imports unique FENs and their game phases
+into PostgreSQL, generates CSSLab-derived features in a separate step, and
 builds a local search index. These preparation jobs run only when invoked.
 In a game review, **Find similar positions** beneath Position concepts opens
-**Practice** with the displayed position. Browse up to 30 ranked matches using
-the arrows under the board, with similarity scores on a 0–1 scale: raw BM25
-divided by 210 and capped at 1. Ranking still uses the raw scores. The original
-position remains the search reference. The app uses the existing index through
+**Practice** with the original pre-move game position, including while previewing
+a variation. The button requires saved, nonempty middlegame concepts. Every labeled
+middlegame in the corpus is scored before selecting the top 30: 70% concept
+coverage (1 for an exact match, 0.25 for a parent-pillar-only match) plus 30%
+structural similarity (raw BM25 divided by 210 and capped at 1). Browse matches
+and their score breakdown using the arrows under the board. The app uses the existing index through
 a read-only endpoint and does not start ingestion, engine, or coaching work.
 See [position ingestion, download, and search commands](backend/position_search/README.md).
 

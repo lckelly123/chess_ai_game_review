@@ -24,7 +24,7 @@ def parser():
     cli = argparse.ArgumentParser(description="Offline, two-phase chess-position corpus")
     cli.add_argument("--state-dir", type=Path, default=Path(os.getenv("POSITIONS_STATE_DIR", "data/position-search")))
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="Create only the two-column corpus table")
+    commands.add_parser("init", help="Initialize the corpus table and backfill missing phases")
     commands.add_parser("status", help="Report corpus and search snapshot counts")
     ingest = commands.add_parser("import-fens", help="Phase one: import unique FENs with NULL features")
     ingest.add_argument("source", type=Path)
@@ -35,6 +35,13 @@ def parser():
     encode.add_argument("--batch-size", type=positive, default=500)
     encode.add_argument("--limit", type=positive)
     encode.add_argument("--regenerate", action="store_true", help="Explicitly replace existing features too")
+    engine = commands.add_parser("analyze-engine", help="Save missing Stockfish evidence; requires the app image or full backend")
+    engine.add_argument("--workers", type=positive, default=1, help="Concurrent engines, each using STOCKFISH_THREADS")
+    engine.add_argument("--limit", type=positive, help="Maximum positions to attempt; completed evidence is reused")
+    labeling = commands.add_parser("labeling-input", help="Read one exact classifier request; requires the full backend")
+    labeling.add_argument("--fen", help="Corpus FEN; omit for the next eligible unlabeled middlegame")
+    save = commands.add_parser("save-labels", help="Validate and save one annotation supplied as JSON")
+    save.add_argument("--input", type=Path, help="JSON submission file; omit to read standard input")
     index = commands.add_parser("build-index", help="Publish a fresh search snapshot from populated features")
     index.add_argument("--heap-mb", type=positive, default=128)
     index.add_argument("--threads", type=positive, default=2)
@@ -58,14 +65,27 @@ def run(args):
         return download_chessbench(args.destination or state / "downloads", split=args.split,
                                    dataset=args.dataset, shard=args.shard)
     store = PositionStore(os.getenv("DATABASE_URL", ""))
-    if args.command in {"init", "import-fens", "encode-features", "build-index"}:
+    if args.command in {"init", "import-fens", "encode-features", "build-index", "analyze-engine"}:
         store.initialize()
     if args.command == "init":
-        return {"table": "similarity_positions", "columns": ["fen", "features"]}
+        return {"table": "similarity_positions", "columns": ["fen", "features", "phase", "engine_analysis", "concept_labels"]}
     if args.command == "import-fens":
         return import_fens(store, args.source, state, batch_size=args.batch_size, limit=args.limit, restart=args.restart)
     if args.command == "encode-features":
         return encode_features(store, state, batch_size=args.batch_size, limit=args.limit, regenerate=args.regenerate)
+    if args.command == "analyze-engine":
+        from .engine_analysis import analyze_engine
+        return analyze_engine(store, state, workers=args.workers, limit=args.limit)
+    if args.command == "labeling-input":
+        from .labeling import get_labeling_input
+        return {"position": get_labeling_input(store, args.fen)}
+    if args.command == "save-labels":
+        from .labeling import submit_concept_labels
+        submission = json.loads(args.input.read_text(encoding="utf-8-sig") if args.input else sys.stdin.read())
+        required = {"fen", "concepts", "input_sha256", "source"}
+        if not isinstance(submission, dict) or not required <= submission.keys() or submission.keys() - required - {"model"}:
+            raise ValueError("Submission requires fen, concepts, input_sha256, source, and optional model")
+        return submit_concept_labels(store, **submission)
     if args.command == "build-index":
         return build_index(store, state, heap_mb=args.heap_mb, threads=args.threads)
     if args.command == "search":

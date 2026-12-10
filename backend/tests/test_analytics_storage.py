@@ -59,7 +59,8 @@ def test_initial_ingestion_is_complete_atomic_and_idempotent(test_db_url):
         assert all(r["engine_status"] == "not_run" and r["coach_metadata"] is None for r in rows)
         assert rows[0]["legal_moves_before"] == 20 and rows[0]["material_balance_before"] == 0
         assert rows[-1]["is_castling"]
-    assert db.game_replay(game["id"])["positions"] == replay(game["pgn"])["positions"]
+    assert db.game_replay(game["id"])["positions"] == [
+        {**position, "position_concepts": None} for position in replay(game["pgn"])["positions"]]
     save_engine(db, game)
     analyzed = move_row(db, game)
     assert db.save_import("alice", [game], 101) == 0

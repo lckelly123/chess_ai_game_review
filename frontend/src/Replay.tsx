@@ -8,7 +8,8 @@ import PracticeCard from './PracticeCard';
 import { useReviewPractice } from './useReviewPractice';
 import { useMovePreview } from './useMovePreview';
 import { needsPractice } from './reviewPractice';
-import type { CoachResponse, EngineReview, GameAnalysis, GameDetail, Position } from './types';
+import { positionSearchSource, type PositionSearchSource } from './positionSearch';
+import type { CoachResponse, EngineReview, GameAnalysis, GameDetail } from './types';
 import { api, perspective, readStored, store } from './types';
 import { AUTOPLAY_TURN_MS, replayStops, replayNavigation, restoreReplay } from './replayNavigation';
 import { visibleCandidate, type CandidateSelection } from './boardAnnotations';
@@ -24,7 +25,7 @@ const VARIATION_STEP_MS = 1000;
 type VariationPlayback = { sequence: PvSequence; step: number; gamePly: number; responseId: string; ownerUci: string };
 
 export default function Replay({ game, username, initialPly, onFindSimilar }: {
-  game: GameDetail; username: string; initialPly?: number; onFindSimilar: (position: Position, flipped: boolean) => void;
+  game: GameDetail; username: string; initialPly?: number; onFindSimilar: (source: PositionSearchSource) => void;
 }) {
   const player = perspective(game, username);
   const color = player.isWhite ? 'white' : 'black';
@@ -63,6 +64,7 @@ export default function Replay({ game, username, initialPly, onFindSimilar }: {
   const nextReview = reviewPlies.find(value => value > ply);
   const practiceEligible = needsPractice(playedMove, color, position.fen, engineReview, coachResponse);
   const practice = useReviewPractice(game.id, color, reviewPly, position.fen, playedMove?.uci ?? '', practiceEligible, false, reducedMotion, game.analysis_revision ?? 0, game.review_sessions?.[String(reviewPly)] ?? null);
+  const searchSource = positionSearchSource(game, ply, engineReview, flipped, practice.inPractice);
   const [candidateSelection, setCandidateSelection] = useState<CandidateSelection | null>(() => coachResponse?.played_move
     ? {fen: position.fen, responseId: coachResponse.response_id, uci: coachResponse.played_move}
     : engineReview ? {fen: position.fen, responseId: engineSelectionId(engineReview), uci: engineReview.played_move} : null);
@@ -312,9 +314,10 @@ export default function Replay({ game, username, initialPly, onFindSimilar }: {
               aria-label="Next coached inaccuracy, mistake or blunder"><span>Next review</span><ChevronRight size={22} aria-hidden="true"/></button>
           </nav>}
         </div>
-        <PositionConcepts concepts={engineReview?.position_concepts} move={playedMove} phase={position.phase}
+        <PositionConcepts concepts={engineReview?.position_concepts ?? position.position_concepts} move={playedMove} phase={position.phase}
           endgameType={position.endgame_type} concealed={practice.inPractice} status={analysis?.concept_status}
-          onFindSimilar={() => { dispatch({type: 'pause'}); onFindSimilar(shownPosition, flipped); }}/>
+          canFindSimilar={searchSource !== null}
+          onFindSimilar={() => { if (searchSource) { dispatch({type: 'pause'}); onFindSimilar(searchSource); } }}/>
         </div>
       </aside>
     </div>

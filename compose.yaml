@@ -23,6 +23,36 @@ x-coach-environment: &coach-environment
   LANGSMITH_WORKSPACE_ID: "${LANGSMITH_WORKSPACE_ID:-}"
 
 services:
+  positions-engine:
+    <<: *app-image
+    profiles: ["positions"]
+    entrypoint: ["python", "-m", "backend.position_search"]
+    command: ["analyze-engine"]
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: chess
+      PGDATABASE: chess_study
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSITIONS_STATE_DIR: /data/positions
+      STOCKFISH_DEPTH: "${STOCKFISH_DEPTH:-18}"
+      STOCKFISH_TIME_LIMIT: "${STOCKFISH_TIME_LIMIT:-10}"
+      STOCKFISH_THREADS: "${STOCKFISH_THREADS:-2}"
+      STOCKFISH_HASH_MB: "${STOCKFISH_HASH_MB:-128}"
+    volumes:
+      - positions-data:/data/positions
+      # Reuse the running app's engine/runtime with this checkout's corpus CLI.
+      - type: bind
+        source: ./backend/position_search
+        target: /app/backend/position_search
+        read_only: true
+    init: true
+    stop_grace_period: 30s
   positions:
     profiles: ["positions"]
     image: "${COMPOSE_PROJECT_NAME:-chess_ai_game_review}-positions"

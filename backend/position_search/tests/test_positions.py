@@ -9,6 +9,7 @@ from pathlib import Path
 import struct
 
 import chess
+import psycopg
 import pytest
 import tantivy
 
@@ -17,6 +18,10 @@ from backend.position_search.download import chessbench_url, download_chessbench
 from backend.position_search.encoding import canonical_fen, encode, ENCODER_VERSION
 from backend.position_search.search import build_index, search_index, search_reference, current_manifest
 from backend.position_search.sources import bag_records, records
+
+
+MIDD_FEN = "r2q1rk1/ppp2ppp/2np1n2/4p3/4P3/2NP1N2/PPP2PPP/R2Q1RK1 w - - 0 1"
+END_FEN = "8/5pk1/6p1/8/8/6P1/5PK1/8 w - - 0 1"
 
 
 def opening_fens():
@@ -114,19 +119,22 @@ def test_csv_json_and_pgn_readers(tmp_path):
     assert len(list(records(pgn))) == 4
 
 
-def test_exactly_two_columns_and_import_preserves_features(store, tmp_path):
+def test_corpus_columns_and_import_populates_phase_and_preserves_features(store, tmp_path):
     with store.connect() as db:
         columns = db.execute("""SELECT column_name FROM information_schema.columns
             WHERE table_schema=current_schema() AND table_name='similarity_positions'
             ORDER BY ordinal_position""").fetchall()
-    assert [r["column_name"] for r in columns] == ["fen", "features"]
+    assert [r["column_name"] for r in columns] == ["fen", "features", "phase", "engine_analysis", "concept_labels"]
     source = tmp_path / "data.fen"
-    fens = opening_fens()
+    fens = opening_fens() + [MIDD_FEN, END_FEN]
     source.write_text("\n".join(fens + [fens[0], "invalid"]) + "\n")
     result = jobs.import_fens(store, source, tmp_path / "state", batch_size=2)
     assert result["inserted"] == len(fens)
     assert result["duplicates"] == 1 and result["invalid"] == 1
     assert store.stats()["pending"] == len(fens)
+    with store.connect() as db:
+        phases = {r["fen"]: r["phase"] for r in db.execute("SELECT fen,phase FROM similarity_positions")}
+    assert phases == {**dict.fromkeys(opening_fens(), "opening"), MIDD_FEN: "midd", END_FEN: "end"}
     jobs.encode_features(store, tmp_path / "state", limit=2)
     assert store.stats()["encoded"] == 2
     before = list(store.encoded_rows())
@@ -135,6 +143,36 @@ def test_exactly_two_columns_and_import_preserves_features(store, tmp_path):
     assert list(store.encoded_rows()) == before
     jobs.encode_features(store, tmp_path / "state")
     assert store.stats()["pending"] == 0
+
+
+def test_initialize_backfills_legacy_corpus_and_preserves_rows(store):
+    fens = [canonical_fen(chess.STARTING_FEN), MIDD_FEN, END_FEN]
+    store.insert_fens(fens)
+    store.save_features([(fens[0], encode(fens[0]))])
+    with store.connect() as db:
+        before = db.execute("SELECT fen,features FROM similarity_positions ORDER BY fen").fetchall()
+        db.execute("ALTER TABLE similarity_positions DROP COLUMN phase")
+    store.initialize()
+    store.initialize()
+    with store.connect() as db:
+        assert db.execute("SELECT fen,features FROM similarity_positions ORDER BY fen").fetchall() == before
+        phases = {r["fen"]: r["phase"] for r in db.execute("SELECT fen,phase FROM similarity_positions")}
+        assert phases == dict(zip(fens, ["opening", "midd", "end"]))
+        column = db.execute("""SELECT is_nullable FROM information_schema.columns
+            WHERE table_schema=current_schema() AND table_name='similarity_positions'
+            AND column_name='phase'""").fetchone()
+        assert column["is_nullable"] == "NO"
+
+
+@pytest.mark.parametrize("phase,error", [
+    (None, psycopg.errors.NotNullViolation),
+    ("middlegame", psycopg.errors.CheckViolation),
+    ("unknown", psycopg.errors.CheckViolation),
+])
+def test_phase_is_required_and_restricted(store, phase, error):
+    with pytest.raises(error), store.connect() as db:
+        db.execute("INSERT INTO similarity_positions(fen,phase) VALUES (%s,%s)",
+                   (canonical_fen(chess.STARTING_FEN), phase))
 
 
 def test_import_restart_after_commit_before_checkpoint(store, tmp_path, monkeypatch):

@@ -19,6 +19,7 @@ from .coach.context import COACH_CONTRACT_VERSION, context_key
 from .coach.player_move_quality import ACCEPTABLE_STATUSES, PLAYER_QUALITY_POLICY
 from .game_analysis import analysis_result, analysis_summary, coaching_total, pgn_fingerprint, quality_counts
 from .game_statistics import STATISTICS_VERSION, build_statistics
+from .game_identity import legacy_pgn_fingerprint
 from .analytics import refresh_games, refresh_player, read_player
 from .concepts import classification_enabled
 from .concepts.classifier import ConceptOutput
@@ -67,6 +68,7 @@ class Database:
         with self.connection() as db:
             db.execute("SELECT pg_advisory_xact_lock(7420918001)")
             db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            self._upgrade_game_identity(db)
             self._upgrade_opening_names(db)
             self._upgrade_endgame_types(db)
             self._upgrade_move_quality(db)
@@ -81,6 +83,37 @@ class Database:
                     analytics_piece_comparison,analytics_context_outlook,
                     analytics_phase,analytics_sharpness,analytics_outlook""")
                 db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (migration,))
+
+    @staticmethod
+    def _upgrade_game_identity(db):
+        """Re-key matching legacy evidence atomically, never revive stale work."""
+        migration = "analysis_game_identity_v1"
+        if db.execute("SELECT 1 FROM schema_migrations WHERE name=%s", (migration,)).fetchone():
+            return
+        for game in db.execute("SELECT game_id,raw_pgn,pgn_hash,analysis_revision FROM games").fetchall():
+            old_hash = legacy_pgn_fingerprint(game["raw_pgn"])
+            new_hash = pgn_fingerprint(game["raw_pgn"])
+            if game["pgn_hash"] == new_hash:
+                continue
+            if game["pgn_hash"] != old_hash:
+                raise ValueError("Cannot migrate a game with an unknown analysis identity.")
+            old_job = legacy_pgn_fingerprint(game["raw_pgn"], game["analysis_revision"])
+            new_job = pgn_fingerprint(game["raw_pgn"], game["analysis_revision"])
+            db.execute("UPDATE games SET pgn_hash=%s WHERE game_id=%s", (new_hash, game["game_id"]))
+            db.execute("""UPDATE game_moves SET engine_pgn_hash=%s,
+                engine_search_metadata=CASE WHEN engine_search_metadata->>'analysis_fingerprint'=%s
+                    THEN jsonb_set(engine_search_metadata,'{analysis_fingerprint}',to_jsonb(%s::text))
+                    ELSE engine_search_metadata END
+                WHERE game_id=%s AND engine_pgn_hash=%s""",
+                (new_hash, old_job, new_job, game["game_id"], old_hash))
+            db.execute("""UPDATE game_moves SET coach_metadata=jsonb_set(
+                    coach_metadata,'{engine_evidence_identity,pgn_hash}',to_jsonb(%s::text))
+                WHERE game_id=%s AND coach_metadata#>>'{engine_evidence_identity,pgn_hash}'=%s
+                    AND coach_metadata#>>'{engine_evidence_identity,revision}'=%s""",
+                (new_hash, game["game_id"], old_hash, str(game["analysis_revision"])))
+            db.execute("UPDATE analysis_jobs SET pgn_hash=%s WHERE game_id=%s AND pgn_hash=%s",
+                       (new_job, game["game_id"], old_job))
+        db.execute("INSERT INTO schema_migrations(name) VALUES (%s)", (migration,))
 
     @staticmethod
     def _upgrade_opening_names(db):
@@ -227,15 +260,19 @@ class Database:
             if not game:
                 return None
             rows = db.execute("SELECT * FROM game_moves WHERE game_id=%s ORDER BY decision_ply", (game_id,)).fetchall()
-        def position(fen, last, phase, endgame_type):
+        def position(fen, last, phase, endgame_type, concepts=None):
             board = chess.Board(fen)
             return {"fen": fen, "last_move": last, "phase": phase, "endgame_type": endgame_type,
+                    "position_concepts": concepts,
                     "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None}
         positions = []
         moves = []
         last_move = None
         for row in rows:
-            positions.append(position(row["fen_before"], last_move, row["phase_before"], row["endgame_type"]))
+            concepts = row["position_concepts"] if (row["phase_before"] == "middlegame"
+                and row["concept_status"] == "completed" and row["engine_status"] == "completed"
+                and row["engine_pgn_hash"] == game["pgn_hash"]) else None
+            positions.append(position(row["fen_before"], last_move, row["phase_before"], row["endgame_type"], concepts))
             moves.append({"ply": row["decision_ply"]+1, "san": row["san"], "uci": row["uci"], "color": row["color"],
                           "number": row["move_number"], "clock_seconds": row["clock_after_seconds"], "elapsed_seconds": row["time_spent_seconds"]})
             last_move = [row["uci"][:2], row["uci"][2:4]]
@@ -344,6 +381,15 @@ class Database:
             row = db.execute("""SELECT m.* FROM game_moves m JOIN games g USING(game_id)
                 WHERE m.game_id=%s AND decision_ply=%s AND engine_status='completed' AND engine_pgn_hash=g.pgn_hash""", (game_id, ply)).fetchone()
             return engine_result(row) if row else None
+
+    def position_search_source(self, game_id, ply):
+        """Read the current classification of a recorded pre-move position."""
+        with self.connection() as db:
+            return db.execute("""SELECT m.fen_before, m.phase_before, m.position_concepts
+                FROM game_moves m JOIN games g USING(game_id)
+                WHERE m.game_id=%s AND m.decision_ply=%s AND m.engine_status='completed'
+                  AND m.engine_pgn_hash=g.pgn_hash AND m.concept_status='completed'""",
+                (game_id, ply)).fetchone()
 
     def game_analyses(self, game_id, pgn):
         with self.connection() as db:

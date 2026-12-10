@@ -253,7 +253,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .concept-placeholder { margin-top: 16px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .endgame-type { margin-top: 20px; color: var(--ink); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .find-similar-button { width: 100%; min-height: 44px; margin-top: 24px; padding: 10px 12px; border-radius: 8px; background: var(--positive); color: var(--primary-ink); font-family: 'DM Sans Variable', sans-serif; font-size: 13px; font-weight: 650; line-height: 1.4; }
-.find-similar-button:hover { background: var(--quality-excellent); }
+.find-similar-button:hover:not(:disabled) { background: var(--quality-excellent); }
+.find-similar-button:disabled { background: var(--hover); color: var(--muted); cursor: not-allowed; }
 @container coach (max-width: 610px) {
   .coach-content-layout { grid-template-columns: minmax(0, 1fr) 160px; gap: 20px; }
 }
