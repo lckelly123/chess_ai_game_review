@@ -2,7 +2,6 @@
 
 import asyncio
 from collections import Counter
-import hashlib
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -10,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from .chess_games import parse_game, replay
+from .game_identity import pgn_fingerprint
 from .game_statistics import STATISTICS_VERSION, build_statistics, position_evaluation, terminal_evaluation
 from .coach.context import COACH_CONTRACT_VERSION, current_coaching, context_key, previous_move_from_replay
 from .coach.move_review import MoveReview
@@ -29,11 +29,6 @@ COACH_QUALITIES = {"inaccuracy", "mistake", "blunder"}
 
 def coaching_total(row: dict) -> int:
     return sum(row["counts"].get(quality, 0) for quality in COACH_QUALITIES)
-
-
-def pgn_fingerprint(pgn: str, revision: int = 0) -> str:
-    source = pgn if not revision else f"{pgn}\nanalysis-reset:{revision}"
-    return hashlib.sha256(source.encode()).hexdigest()
 
 
 def player_color(record: dict, username: str) -> str:
