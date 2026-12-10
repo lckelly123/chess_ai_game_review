@@ -129,6 +129,16 @@ test('saved individual coach reviews also carry position concepts without a whol
   assert.match(render(1, game, game.black, true), /<li>Queen play<\/li>/);
 });
 
+test('saved per-position labels enable similarity without engine or coaching response objects', () => {
+  const game = {...withConcepts(null), engine_analyses: {}, coach_responses: {}};
+  game.positions = game.positions.map(position => ({...position, position_concepts: ['rook_play']}));
+  const html = render(1, game, game.black, true);
+  assert.match(html, /<li>Rook play<\/li>/);
+  assert.doesNotMatch(html.match(/<button[^>]*class="find-similar-button"[^>]*>/)[0], /disabled/);
+  const empty = render(1, {...game, positions: game.positions.map(position => ({...position, position_concepts: []}))}, game.black, true);
+  assert.match(empty.match(/<button[^>]*class="find-similar-button"[^>]*>/)[0], /disabled/);
+});
+
 test('endgame types follow the recorded pre-move position without engine or model results', () => {
   assert.match(render(1, endgameGame), /<h3[^>]*>Endgame type<\/h3>/);
   assert.match(render(1, endgameGame), /<p class="endgame-type">Rook endgame<\/p>/);

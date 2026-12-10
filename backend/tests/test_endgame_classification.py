@@ -176,7 +176,7 @@ def test_game_detail_exposes_saved_types_before_any_analysis(test_db_url, pgn):
         response = client.get(f'/api/games/{record["id"]}')
         assert response.status_code == 200
         positions = response.json()["positions"]
-        assert positions == replay(pgn)["positions"]
+        assert positions == [{**position, "position_concepts": None} for position in replay(pgn)["positions"]]
         assert [position["endgame_type"] for position in positions[:-1]] == [row["endgame_type"] for row in before]
         # The API must read persisted classifications, not silently recompute them.
         target = next(row for row in before if row["phase_before"] == "endgame")

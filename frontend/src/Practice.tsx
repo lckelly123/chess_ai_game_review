@@ -15,7 +15,7 @@ export default function Practice({session, onSelect, onRetry}: {
 
   return <section className="similarity-practice" aria-labelledby="practice-title">
     <div className="library-heading"><div><h1 id="practice-title" ref={heading} tabIndex={-1}>Practice</h1>
-      <p>Explore up to 30 positions, ranked from most similar to least similar.</p></div></div>
+      <p>Explore up to 30 middlegame positions, ranked by concepts (70%) and board structure (30%).</p></div></div>
     {!session || !position ? <div className="library-empty">
       <h2>Choose a position to explore</h2>
       <p>Open a game review and select Find similar positions beneath Position concepts.</p>
@@ -39,7 +39,7 @@ export default function Practice({session, onSelect, onRetry}: {
       </div>
       <div className="similarity-footer">
         <button type="button" className="text-button" disabled={session.index === 0} onClick={() => onSelect(0)}>Original position</button>
-        <span>{match ? '0–1 scale. Higher scores mean closer matches.' : session.status === 'ready' && session.matches.length > 0
+        <span>{match ? `Concepts ${match.concept_score.toFixed(3)} · Structure ${match.structure_score.toFixed(3)}` : session.status === 'ready' && session.matches.length > 0
           ? `${session.matches.length} similar ${session.matches.length === 1 ? 'position' : 'positions'}` : ''}</span>
       </div>
       {session.status === 'loading' && <p className="similarity-status" role="status"><LoaderCircle className="spin" size={16} aria-hidden="true"/>Finding similar positions…</p>}

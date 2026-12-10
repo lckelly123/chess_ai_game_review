@@ -260,15 +260,19 @@ class Database:
             if not game:
                 return None
             rows = db.execute("SELECT * FROM game_moves WHERE game_id=%s ORDER BY decision_ply", (game_id,)).fetchall()
-        def position(fen, last, phase, endgame_type):
+        def position(fen, last, phase, endgame_type, concepts=None):
             board = chess.Board(fen)
             return {"fen": fen, "last_move": last, "phase": phase, "endgame_type": endgame_type,
+                    "position_concepts": concepts,
                     "check_square": chess.square_name(board.king(board.turn)) if board.is_check() else None}
         positions = []
         moves = []
         last_move = None
         for row in rows:
-            positions.append(position(row["fen_before"], last_move, row["phase_before"], row["endgame_type"]))
+            concepts = row["position_concepts"] if (row["phase_before"] == "middlegame"
+                and row["concept_status"] == "completed" and row["engine_status"] == "completed"
+                and row["engine_pgn_hash"] == game["pgn_hash"]) else None
+            positions.append(position(row["fen_before"], last_move, row["phase_before"], row["endgame_type"], concepts))
             moves.append({"ply": row["decision_ply"]+1, "san": row["san"], "uci": row["uci"], "color": row["color"],
                           "number": row["move_number"], "clock_seconds": row["clock_after_seconds"], "elapsed_seconds": row["time_spent_seconds"]})
             last_move = [row["uci"][:2], row["uci"][2:4]]
@@ -377,6 +381,15 @@ class Database:
             row = db.execute("""SELECT m.* FROM game_moves m JOIN games g USING(game_id)
                 WHERE m.game_id=%s AND decision_ply=%s AND engine_status='completed' AND engine_pgn_hash=g.pgn_hash""", (game_id, ply)).fetchone()
             return engine_result(row) if row else None
+
+    def position_search_source(self, game_id, ply):
+        """Read the current classification of a recorded pre-move position."""
+        with self.connection() as db:
+            return db.execute("""SELECT m.fen_before, m.phase_before, m.position_concepts
+                FROM game_moves m JOIN games g USING(game_id)
+                WHERE m.game_id=%s AND m.decision_ply=%s AND m.engine_status='completed'
+                  AND m.engine_pgn_hash=g.pgn_hash AND m.concept_status='completed'""",
+                (game_id, ply)).fetchone()
 
     def game_analyses(self, game_id, pgn):
         with self.connection() as db:

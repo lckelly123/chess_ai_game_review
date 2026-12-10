@@ -197,7 +197,7 @@ export default function App() {
           {replayRoute.returnTo === '#games' ? 'Back to games' : 'Back to insight'}</a></nav>
         {detailError ? <div className="workspace-loading" role="alert"><CircleAlert size={28}/><h1>Could not open this game</h1><p>{detailError}</p><button className="secondary-button" onClick={() => setRevision(r => r + 1)}>Try again</button></div> : detailLoading || !detail || detail.id !== replayRoute.id ? <div className="workspace-loading" role="status"><LoaderCircle className="spin" size={28}/><p>Setting up the board…</p></div> : <Replay key={`${detail.id}:${replayRoute.username}:${replayRoute.move}:${replayRoute.color}`} game={detail} username={replayRoute.username}
           initialPly={evidencePly(detail.moves, replayRoute.move, replayRoute.color)}
-          onFindSimilar={(position, flipped) => { void positionSearch.search({position, flipped}); window.location.hash = '#practice'; }}/>}
+          onFindSimilar={source => { void positionSearch.search(source); window.location.hash = '#practice'; }}/>}
       </div>}
     </main>
   </>;

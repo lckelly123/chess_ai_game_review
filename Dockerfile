@@ -40,7 +40,7 @@ RUN pip install --no-cache-dir -r requirements-positions.txt \
     && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --no-create-home app \
     && mkdir -p /data/positions /app/backend && chown app:app /data/positions
-COPY backend/__init__.py ./backend/
+COPY backend/__init__.py backend/game_phase.py ./backend/
 COPY backend/position_search/ ./backend/position_search/
 USER app
 ENTRYPOINT ["python", "-m", "backend.position_search"]

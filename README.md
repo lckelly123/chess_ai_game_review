@@ -46,14 +46,16 @@ docker compose exec db psql -U chess -d chess_study
 
 ## Position similarity and Practice
 
-The optional `positions` Docker worker imports unique FENs into a two-column
-PostgreSQL table, generates CSSLab-derived features in a separate step, and
+The optional `positions` Docker worker imports unique FENs and their game phases
+into PostgreSQL, generates CSSLab-derived features in a separate step, and
 builds a local search index. These preparation jobs run only when invoked.
 In a game review, **Find similar positions** beneath Position concepts opens
-**Practice** with the displayed position. Browse up to 30 ranked matches using
-the arrows under the board, with similarity scores on a 0–1 scale: raw BM25
-divided by 210 and capped at 1. Ranking still uses the raw scores. The original
-position remains the search reference. The app uses the existing index through
+**Practice** with the original pre-move game position, including while previewing
+a variation. The button requires saved, nonempty middlegame concepts. Every labeled
+middlegame in the corpus is scored before selecting the top 30: 70% concept
+coverage (1 for an exact match, 0.25 for a parent-pillar-only match) plus 30%
+structural similarity (raw BM25 divided by 210 and capped at 1). Browse matches
+and their score breakdown using the arrows under the board. The app uses the existing index through
 a read-only endpoint and does not start ingestion, engine, or coaching work.
 See [position ingestion, download, and search commands](backend/position_search/README.md).
 

@@ -62,6 +62,7 @@ def build_index(store, state_dir: Path, *, heap_mb=128, threads=2):
 
 
 def search_index(fen: str, state_dir: Path, *, limit=10, include_self=False, identity=None):
+    """Return structural scores; limit=None includes every document, even zero hits."""
     fen = canonical_fen(fen)
     manifest = current_manifest(state_dir)
     if not manifest:
@@ -81,13 +82,21 @@ def search_index(fen: str, state_dir: Path, *, limit=10, include_self=False, ide
         term = tantivy.Query.term_query(index.schema, "features", token, index_option="freq")
         clauses.append((tantivy.Occur.Should, tantivy.Query.boost_query(term, float(count))))
     query = tantivy.Query.boolean_query(clauses)
+    if limit is None:
+        # Include zero-token matches without changing existing BM25 scores. This
+        # also lets concept retrieval verify that every candidate is indexed.
+        query = tantivy.Query.boolean_query([
+            (tantivy.Occur.Should, query),
+            (tantivy.Occur.Should, tantivy.Query.boost_query(tantivy.Query.all_query(), 0.0)),
+        ])
     if not include_self:
         query = tantivy.Query.boolean_query([
             (tantivy.Occur.Must, query),
             (tantivy.Occur.MustNot, tantivy.Query.term_query(index.schema, "fen", fen, index_option="basic")),
         ])
     searcher = index.searcher()
-    hits = searcher.search(query, limit=limit, count=False).hits
+    hit_limit = manifest["documents"] if limit is None else limit
+    hits = searcher.search(query, limit=hit_limit, count=False).hits if hit_limit else []
     # Normalize only after ranking: capped scores must not reorder the hits.
     results = [{"rank": rank, "fen": searcher.doc(address)["fen"][0],
                 "score": min(1.0, max(0.0, score / SIMILARITY_SCORE_CEILING)), "raw_score": score}
