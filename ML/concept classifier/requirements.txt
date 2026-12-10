@@ -1,0 +1,6 @@
+# Install a compatible torch/torchvision build for your CPU or CUDA device.
+torch==2.6.0
+torchvision==0.21.0
+numpy>=1.26,<3
+onnx==1.17.0
+onnx2torch==1.5.15
