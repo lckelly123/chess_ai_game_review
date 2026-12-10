@@ -20,4 +20,6 @@ Dependencies retain their upstream licenses, available in their installed packag
 - Lucide: ISC, https://github.com/lucide-icons/lucide.
 - DM Sans and Newsreader: SIL Open Font License 1.1, supplied through Fontsource. Font files are bundled locally; the running app does not contact a font CDN.
 
+The optional ML concept classifier uses [PyTorch](https://github.com/pytorch/pytorch) and [torchvision](https://github.com/pytorch/vision) (BSD-3-Clause), [ONNX](https://github.com/onnx/onnx) and [onnx2torch](https://github.com/ENOT-AutoDL/onnx2torch) (Apache-2.0), and NumPy (BSD-3-Clause). Its validation uses ONNX Runtime (MIT). It loads the [LCZeroLens ONNX export of Lc0 T1-256x10](https://huggingface.co/lczerolens/t1-256x10-distilled-swa-2432500/blob/c7b3675/model.onnx), retaining the encoder from the Lc0 authors' pretrained network. Checkpoint provenance and checksums are recorded in `ML/concept classifier/README.md`; downloaded weights are ignored by Git. The export repository supplies no model license, and this project does not relicense the weights. No Lc0 source code is vendored for these components.
+
 Chess.com API data remains subject to the provider's terms. Public lookup does not imply affiliation or a license to the provider's branding.
