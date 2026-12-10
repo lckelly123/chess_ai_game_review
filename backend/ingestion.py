@@ -1,12 +1,12 @@
 """Phase 1: source facts and board features. No engine or model calls."""
 
-import hashlib
 import re
 from datetime import datetime, timezone
 
 import chess
 
 from .chess_games import parse_game
+from .game_identity import parsed_game_fingerprint
 from .endgame_classification import classify_endgame
 from .game_phase import next_phase
 from .opening_classification import classify_opening, opening_family
@@ -59,7 +59,7 @@ def import_records(record, now):
         "time_control_status": "parsed" if control else "unsupported" if control_raw else "missing",
         "opening_name": opening, "opening_family": opening_family(opening), "eco_code": record.get("eco") or None,
         "initial_fen": board.fen(), "raw_pgn": record["pgn"], "raw_metadata": raw,
-        "pgn_hash": hashlib.sha256(record["pgn"].encode()).hexdigest(), "ingestion_version": INGESTION_VERSION,
+        "pgn_hash": parsed_game_fingerprint(game), "ingestion_version": INGESTION_VERSION,
     }
     clocks = {chess.WHITE: base if board.ply() == 0 else None, chess.BLACK: base if board.ply() == 0 else None}
     phase = next_phase(board)

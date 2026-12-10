@@ -24,6 +24,8 @@ docker compose down
 
 Games and coach feedback are stored in PostgreSQL's `postgres-data` named volume and survive ordinary container recreation and `docker compose down`. **`docker compose down -v` deletes the named volumes.** PostgreSQL is reachable only on the Compose network by default. The opening screen is the game library. The frontend remembers the selected player and each game's replay position in the browser. This is a single-user local application: the app port binds to loopback by default, and there is no app authentication. Do not expose it publicly without adding access controls.
 
+Automatic sync preserves saved analysis, coaching, concepts, practice, and reports when Chess.com changes PGN links, headers, comments, clocks, or formatting. Only a changed starting position, played mainline, or game result invalidates the game's analysis. Existing saved identities are upgraded transactionally on startup without rerunning analysis.
+
 Set `PORT`, `STUDIO_PORT`, or a descriptive `CHESSCOM_USER_AGENT` in `.env` as needed. Both published ports bind to loopback; if you change `STUDIO_PORT`, use that port in Studio's `baseUrl`. The `db` service runs PostgreSQL 18; the app and Studio wait for its health check before starting. Studio uses the database for analytics investigations; the app initializes its schema. Studio keeps its development threads and checkpoints in the separate `studio-data` volume, which survives ordinary restarts and `docker compose down`. Rebuild with the usual command after code or dependency changes so both services use the same updated graph.
 
 ### Relational analytics storage
