@@ -26,7 +26,8 @@ where structural similarity retains `min(1, max(0, raw_bm25 / 210))` and the exi
 index's corpus statistics. Ties use raw BM25, then FEN. The canonical query FEN is
 excluded. Scores are relevance measures, not probabilities.
 
-Practice starts at the original position in the same orientation and displays
+Practice starts at the original position, keeps the side to move at the bottom
+for every original or matched position, and displays
 three-decimal scores and concept/structure components. Browse with the arrows or
 return via **Original position**. The API retains `raw_score` and reports structural
 `score_normalization`, weights, source concepts, and the number of candidates scored.

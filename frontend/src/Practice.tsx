@@ -25,7 +25,7 @@ export default function Practice({session, onSelect, onRetry}: {
         <h2>{match ? `Match ${match.rank} of ${session.matches.length}` : 'Original position'}</h2>
         <span>{turn} to move{position.check_square ? ' · Check' : ''}</span>
       </div>
-      <Board position={position} flipped={session.source.flipped} showLastMove={false} reducedMotion/>
+      <Board position={position} flipped={turn === 'Black'} showLastMove={false} reducedMotion/>
       <div className="similarity-controls" role="group" aria-label="Browse similar positions">
         <button type="button" className="icon-button" aria-label="Previous position" disabled={session.index === 0}
           onClick={() => onSelect(session.index - 1)}><ChevronLeft size={24} aria-hidden="true"/></button>
