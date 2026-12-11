@@ -13,9 +13,10 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import chessformer_encoder as encoder_module
-from chessformer_encoder import ChessformerEncoder, DEFAULT_CHECKPOINT, ENCODER_OUTPUT_NAME
+import lc0_checkpoint as checkpoint_module
+from chessformer_encoder import ChessformerEncoder
 from classification_head import ClassificationHead
+from lc0_checkpoint import DEFAULT_CHECKPOINT, ENCODER_OUTPUT_NAME
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -155,7 +156,7 @@ def test_encoder_rejects_integer_inputs(encoder):
 def test_missing_checkpoint_does_not_download(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Constructor must not access the network.")
-    monkeypatch.setattr(encoder_module, "urlopen", forbidden)
+    monkeypatch.setattr(checkpoint_module, "urlopen", forbidden)
     with pytest.raises(FileNotFoundError, match="from_pretrained"):
         ChessformerEncoder(tmp_path / "missing.onnx")
 
@@ -168,7 +169,7 @@ def test_wrong_checkpoint_is_rejected_before_parsing(tmp_path):
 
 
 def test_invalid_download_does_not_leave_cached_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(encoder_module, "urlopen", lambda *a, **k: BytesIO(b"incomplete"))
+    monkeypatch.setattr(checkpoint_module, "urlopen", lambda *a, **k: BytesIO(b"incomplete"))
     with pytest.raises(ValueError, match="SHA-256"):
         ChessformerEncoder.from_pretrained(tmp_path)
     assert list(tmp_path.iterdir()) == []
@@ -176,17 +177,17 @@ def test_invalid_download_does_not_leave_cached_file(tmp_path, monkeypatch):
 
 def test_download_cache_and_checksum(tmp_path, monkeypatch):
     payload = b"download fixture"
-    monkeypatch.setattr(encoder_module, "CHECKPOINT_SHA256", hashlib.sha256(payload).hexdigest())
+    monkeypatch.setattr(checkpoint_module, "CHECKPOINT_SHA256", hashlib.sha256(payload).hexdigest())
     calls = []
     def download(url, **kwargs):
         calls.append(url)
         return BytesIO(payload)
-    monkeypatch.setattr(encoder_module, "urlopen", download)
+    monkeypatch.setattr(checkpoint_module, "urlopen", download)
 
     class CheckpointReader(ChessformerEncoder):
         def __init__(self, path):
             nn.Module.__init__(self)
-            encoder_module._verify_checkpoint(path)
+            checkpoint_module.verify_checkpoint(path)
             self.path = path
 
     first = CheckpointReader.from_pretrained(tmp_path)

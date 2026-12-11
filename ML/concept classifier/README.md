@@ -5,9 +5,54 @@ module returning `[batch, 64, 256]`. `code/classification_head.py` exposes
 `ClassificationHead`, the trainable `16384 -> 256 -> 128 -> 23` MLP with GELU
 between hidden layers. It returns logits for `BCEWithLogitsLoss`.
 
+`code/lc0_checkpoint.py` handles checkpoint downloading, verification, and
+ONNX graph extraction. The architecture modules keep their layer setup and
+tensor flow separate from that loading code.
+
 `data/` holds positions, labels, splits, and cached pretrained weights.
 `results/` is reserved for your notebook's classifier checkpoints and metrics.
 Their contents are ignored by Git. There is no training loop or notebook yet.
+
+## Raw training data
+
+The local `data/` directory contains a frozen database snapshot and a fixed
+train/validation split:
+
+- `source.json`: exported labeled middlegame rows from `similarity_positions`,
+  including the original label metadata and snapshot time/counts.
+- `train.jsonl`: 3,250 examples, each containing `fen` and a 23-entry `target`.
+- `validation.jsonl`: the remaining eligible examples (546 in the current snapshot).
+- `metadata.json`: concept ordering, schema version, source/file hashes, split
+  seed, preparation dependency versions, and positive counts for every concept.
+
+The snapshot was read in a single read-only, repeatable-read PostgreSQL
+transaction. It contains 3,796 labeled middlegames out of 3,813; the 17 unlabeled
+middlegames are excluded. Completed all-zero targets are retained. These files
+store raw FENs; conversion into Lc0 input planes belongs to the later data loader.
+
+To reproduce the split from the saved snapshot, install `requirements-data.txt`
+and run from the repository root:
+
+```text
+python "ML/concept classifier/code/prepare_data.py" --output-dir "ML/concept classifier/data/reproduced"
+```
+
+The defaults are 3,250 training examples and seed 42. Use `--source` to select
+another snapshot with the same `metadata`/`positions` structure. Existing split
+files are preserved unless `--overwrite` is explicitly supplied.
+
+Preparation validates labels, canonicalizes and deduplicates equivalent FENs,
+and rejects conflicting targets. Iterative multi-label stratification balances
+concepts and all-zero targets. If its size differs slightly from the requested
+count, a deterministic adjustment minimizes weighted label-count error while
+preserving categories already present in both sets. Source game IDs are not
+stored in this corpus, so splitting by source game is unavailable.
+
+Dataset preparation tests require `requirements-data.txt` and pytest:
+
+```text
+python -m pytest "ML/concept classifier/code/tests/test_prepare_data.py" -q
+```
 
 ## Setup and notebook use
 
