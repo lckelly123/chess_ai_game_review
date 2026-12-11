@@ -1,0 +1,4 @@
+# Raw dataset preparation; no model or engine runtime is needed.
+chess==1.11.2
+iterative-stratification==0.1.9
+numpy>=1.26,<3
