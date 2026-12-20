@@ -13,8 +13,4 @@ frontend/dist/
 *.log
 *.tsbuildinfo
 /algorithm_normalization/
-!ML/concept classifier/data/
-ML/concept classifier/data/*
-!ML/concept classifier/data/.gitkeep
-ML/concept classifier/results/*
-!ML/concept classifier/results/.gitkeep
+/ML/
